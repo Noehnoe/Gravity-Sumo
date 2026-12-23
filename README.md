@@ -1,0 +1,66 @@
+# Gravity Sumo
+
+A 3D party brawler for 2–4 players. Each player uses their own phone or laptop, on the same Wi-Fi.
+Knock your friends off a shrinking planet. The last one standing wins the round.
+
+## How to play
+1. One person presses **HOST GAME**. A 4-letter room code appears.
+2. Everyone else presses **JOIN GAME** and types the code.
+3. Pick a fighter, press **READY**, and the host starts the match.
+   Empty slots can be filled with bot fighters (Easy / Normal / Hard).
+4. Want to play alone? Press **PRACTICE**.
+
+| Action | Keyboard | Gamepad | Phone |
+|---|---|---|---|
+| Move | WASD / arrows | Left stick | Drag anywhere on the left |
+| Pulse: tap to push, hold to pull, release to blast | Space / J | A | PULSE |
+| Dash | Shift / K | B | DASH |
+| Signature ability | E / Q | X / Y | ★ |
+
+The arena shrinks during each round. When the timer hits 0:00, it's **sudden death**.
+
+## Fighters
+All six fighters have the same weight, speed and power. What sets them apart is their ability:
+
+| Fighter | Ability |
+|---|---|
+| **Bulwark** | **Quake Slam**: leap and crash down. The shockwave blasts everyone away. |
+| **Zip** | **Comet Rush**: streak forward, smashing through anyone in your path. |
+| **Nova** | **Solar Flare**: a long, narrow beam that hurls rivals back. |
+| **Vortex** | **Singularity**: a mini black hole that pulls rivals in, then explodes. |
+| **Orbit** | **Warp Swap**: charge a half-second warp, then swap places with a nearby rival you are facing. Getting hit cancels it (15 s cooldown). |
+| **Flare** | **Static Field**: move faster and zap anyone you touch. |
+
+**Power-ups** spawn during each round: Heavy, Blink, Black Hole, Overcharge and Shield.
+
+## Good to know
+- Joining with a room code needs internet for a few seconds. After that, the game runs directly between devices on your Wi-Fi.
+- Some school or public networks block device-to-device connections. If joining hangs, try a phone hotspot.
+- All graphics and sounds are generated in code. There are no art or audio files to download.
+- **Settings → Music** switches between Original, Christmas and Halloween music, in the menus and in matches. The Christmas tracks are arrangements of public-domain carols (Jingle Bells, God Rest Ye Merry Gentlemen, Deck the Halls). The Halloween tracks were written for the game.
+- **Settings → Casual music** is on by default. Turn it off for hype mode: the music (menus and matches) gets a funk groove with syncopated kicks, slap bass, guitar scratches and claps, plus a beat drop at every new section. Flipping the switch builds up and drops into the new style on the next bar.
+- To play on your home Wi-Fi, double-click `play-lan.bat` (Windows) or run `python serve.py`. It prints the address for other devices (like `http://192.168.x.x:8765`), and the lobby's **Copy invite link** button uses that address automatically. Any other web server works too, but then invite links copied at `localhost` only work on that computer. Opening `index.html` directly from disk does not work.
+
+Built with three.js and PeerJS (MIT licensed, included in `vendor/`).
+
+## IU Arena version
+
+The same game is packaged for [IU Arena](https://iuarena.org) in `arena/` (entry `arena/index.html`).
+Gameplay, graphics, fighters, arenas and modes are identical. Only these parts differ:
+
+- **Online play** goes through IU Arena rooms (`IUArena.join` + `IUArena.Peer`) instead of the public
+  PeerJS server. The host shares IU's 12-digit room code. Practice against bots works everywhere.
+- **Settings** are saved to the player's own IU save (`IUArena.storage`) instead of `localStorage`.
+- **Player names** are picked from preset space names with the 🎲 button (no free text, because other
+  players can see them).
+- **Packaging:** one bundled `game.js` + `style.css` (no ES modules, workers or network requests).
+
+Rebuild and test before every commit that changes `js/`, `css/`, `index.html`, `vendor/` or `assets/fonts/`:
+
+```
+npm install
+npm run release      # = npm run build:arena && npm run test:arena
+```
+
+A plain push of changed sources **without** rebuilding leaves IU Arena on the old build;
+`npm run test:arena` fails with "arena/ is stale" when that happens.

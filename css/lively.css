@@ -1,0 +1,117 @@
+/* ================================================================ lively layer
+   Animated gradients, rotating neon borders, entrance choreography and idle motion.
+   Loaded after ui.css; everything here is decorative and switches off under reduced motion. */
+@property --spin { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes rot { to { --spin: 360deg; } }
+@keyframes gradshift { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+@keyframes floaty { 50% { transform: translateY(-7px); } }
+@keyframes breathe { 50% { box-shadow: 0 0 34px color-mix(in srgb, var(--rc, var(--c, #ff3fa4)) 60%, transparent); } }
+@keyframes risein { from { opacity: 0; transform: translateY(22px) scale(.96); } }
+@keyframes fromright { from { opacity: 0; transform: translateX(40px); } }
+@keyframes fromleft { from { opacity: 0; transform: translateX(-40px); } }
+@keyframes aurora1 { 0%, 100% { transform: translate(-18%, -12%) scale(1); } 33% { transform: translate(10%, -4%) scale(1.2); } 66% { transform: translate(-4%, 14%) scale(.9); } }
+@keyframes aurora2 { 0%, 100% { transform: translate(16%, 10%) scale(1.1); } 40% { transform: translate(-12%, 4%) scale(.9); } 70% { transform: translate(6%, -14%) scale(1.25); } }
+@keyframes sweep { 0% { transform: translateX(-120%) skewX(-20deg); } 55%, 100% { transform: translateX(260%) skewX(-20deg); } }
+@keyframes textflow { to { background-position: 200% 50%; } }
+@keyframes tickpop { 0% { transform: scale(1.35); } 100% { transform: scale(1); } }
+
+/* ---- shared: glass that slowly shifts colour, with a rotating neon rim */
+.panel {
+  background: linear-gradient(160deg, rgba(44, 22, 92, .64), rgba(12, 6, 32, .74) 35%, rgba(64, 14, 70, .6) 65%, rgba(10, 18, 48, .72));
+  background-size: 300% 300%; animation: gradshift 16s ease-in-out infinite;
+}
+.join-panel, .res-card { position: relative; }
+.panel::before, .res-card::before, .mbtn::after, .chip-p.me::before, .arena.sel::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none;
+  background: conic-gradient(from var(--spin), transparent 0deg, rgba(255, 63, 164, .85) 60deg, rgba(46, 242, 255, .85) 130deg, transparent 190deg, transparent 240deg, rgba(166, 77, 255, .7) 300deg, transparent 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: rot 7s linear infinite;
+}
+.panel::before { opacity: .75; }
+.res-card::before { padding: 2px; background: conic-gradient(from var(--spin), var(--c), transparent 70deg, transparent 180deg, #fff 220deg, var(--c) 260deg, transparent 330deg, var(--c)); animation-duration: 4s; }
+
+/* ---- buttons: flowing gradients + glow */
+.btn.primary { background: linear-gradient(120deg, #ff3fa4, #a64dff, #2ef2ff, #a64dff, #ff3fa4); background-size: 300% 100%; animation: gradshift 6s ease-in-out infinite; }
+.btn.primary:not(:disabled):hover { box-shadow: 0 10px 36px rgba(255, 63, 164, .5), 0 0 0 1px rgba(255, 255, 255, .4), inset 0 1px 0 rgba(255, 255, 255, .5); }
+.btn.ready { background: linear-gradient(120deg, #1fd47a, #3dff9a, #9dffcc, #3dff9a, #1fd47a); background-size: 300% 100%; animation: gradshift 3s ease-in-out infinite, breathe 1.6s ease-in-out infinite; --c: #3dff9a; }
+.mbtn { background: linear-gradient(140deg, rgba(40, 22, 86, .62), rgba(12, 6, 32, .72) 50%, rgba(46, 20, 90, .62)); background-size: 250% 250%; animation: gradshift 12s ease-in-out infinite; }
+.mbtn::after { opacity: 0; transition: opacity .3s; }
+.mbtn:hover::after, .mbtn.primary::after { opacity: 1; }
+.mbtn.primary { background: linear-gradient(120deg, rgba(255, 63, 164, .6), rgba(166, 77, 255, .55), rgba(46, 242, 255, .45), rgba(166, 77, 255, .55), rgba(255, 63, 164, .6)); background-size: 300% 100%; animation: gradshift 7s ease-in-out infinite; }
+.mbtn b { transition: letter-spacing .25s, text-shadow .25s; }
+.mbtn:hover b { letter-spacing: .16em; text-shadow: 0 0 14px rgba(255, 255, 255, .6); }
+.chip, .icon-btn, .arrow { transition: transform .15s, background .2s, box-shadow .2s; }
+.chip:hover, .icon-btn:hover { box-shadow: 0 0 18px rgba(166, 77, 255, .45); }
+.seg.sel { background: linear-gradient(120deg, #ff3fa4, #a64dff, #2ef2ff, #ff3fa4); background-size: 300% 100%; animation: gradshift 5s ease-in-out infinite; }
+
+/* ---- title: aurora blobs, floating logo, staggered menu */
+.scr-title { overflow: hidden; }
+.scr-title::before, .scr-title::after { content: ''; position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; filter: blur(60px); opacity: .32; mix-blend-mode: screen; pointer-events: none; }
+.scr-title::before { left: -10vmax; top: -20vmax; background: radial-gradient(circle, #ff3fa4, transparent 62%); animation: aurora1 22s ease-in-out infinite; }
+.scr-title::after { right: -15vmax; bottom: -25vmax; background: radial-gradient(circle, #2ef2ff, transparent 62%); animation: aurora2 26s ease-in-out infinite; }
+.title-wrap { position: relative; z-index: 1; }
+.logo { animation: floaty 5s ease-in-out infinite; }
+.logo .l2 { background: linear-gradient(90deg, #e9feff, #9ff8ff, #ffffff, #ffc2e6, #e9feff); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: textflow 6s linear infinite; text-shadow: none; filter: drop-shadow(0 0 10px #2ef2ff) drop-shadow(0 0 30px rgba(46, 242, 255, .7)); }
+.scr-title.on .logo .l1 { animation: flicker 6s infinite, risein .7s cubic-bezier(.2, 1.3, .4, 1) backwards; }
+.scr-title.on .tagline, .scr-title.on .name-chip, .scr-title.on .menu > *, .scr-title.on .menu-row { animation: risein .55s cubic-bezier(.2, 1.2, .4, 1) backwards; }
+.scr-title.on .tagline { animation-delay: .1s; } .scr-title.on .name-chip { animation-delay: .16s; }
+.scr-title.on .menu > :nth-child(1) { animation-delay: .22s; } .scr-title.on .menu > :nth-child(2) { animation-delay: .29s; } .scr-title.on .menu > :nth-child(3) { animation-delay: .36s; }
+.scr-title.on .menu-row { animation-delay: .44s; }
+.scr-title.on .mbtn { animation: risein .55s cubic-bezier(.2, 1.2, .4, 1) backwards, gradshift 12s ease-in-out .6s infinite; }
+.scr-title.on .mbtn.primary { animation: risein .55s cubic-bezier(.2, 1.2, .4, 1) .22s backwards, gradshift 7s ease-in-out .8s infinite; }
+.mbtn .shine, .mbtn.primary::before { pointer-events: none; }
+
+/* ---- join + lobby choreography */
+.scr-join.on .join-panel { animation: risein .5s cubic-bezier(.2, 1.3, .4, 1) backwards, gradshift 16s ease-in-out infinite; }
+.code-box.filled { background: linear-gradient(160deg, rgba(46, 242, 255, .16), rgba(0, 0, 0, .35)); }
+.scr-lobby.on .lpanel { animation: fromright .55s cubic-bezier(.2, 1.1, .4, 1) backwards, gradshift 16s ease-in-out infinite; }
+.scr-lobby.on .finfo { animation: fromleft .55s cubic-bezier(.2, 1.1, .4, 1) .08s backwards, gradshift 16s ease-in-out infinite; }
+.room-code span { background: linear-gradient(160deg, rgba(46, 242, 255, .18), rgba(0, 0, 0, .4) 60%); }
+.room-code:not(.wait) span { animation: pop .4s ease-out backwards, floaty 3.2s ease-in-out infinite; }
+.room-code span:nth-child(2) { animation-delay: .06s, .3s; } .room-code span:nth-child(3) { animation-delay: .12s, .6s; } .room-code span:nth-child(4) { animation-delay: .18s, .9s; }
+.room-title { background: linear-gradient(90deg, #ffd6ec, #ff3fa4, #c78bff, #2ef2ff, #ffd6ec); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: textflow 5s linear infinite; text-shadow: none; filter: drop-shadow(0 0 12px rgba(255, 63, 164, .7)); }
+.pcard { animation: slidein .35s ease-out backwards; transition: border-color .25s, background .25s, transform .15s; }
+.players .pcard:nth-child(2) { animation-delay: .05s; } .players .pcard:nth-child(3) { animation-delay: .1s; } .players .pcard:nth-child(4) { animation-delay: .15s; }
+.pcard.me { background: linear-gradient(100deg, color-mix(in srgb, var(--c) 26%, transparent), rgba(0, 0, 0, .25) 45%, color-mix(in srgb, var(--c) 12%, transparent)); background-size: 220% 100%; animation: slidein .35s ease-out backwards, gradshift 6s ease-in-out infinite; }
+.pcard::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 30%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .08), transparent); animation: sweep 5s ease-in-out infinite; pointer-events: none; }
+.pcard:nth-child(2)::after { animation-delay: 1.2s; } .pcard:nth-child(3)::after { animation-delay: 2.4s; } .pcard:nth-child(4)::after { animation-delay: 3.6s; }
+.pcard.empty::after { display: none; }
+.pc-state.rdy { animation: breathe 1.8s ease-in-out infinite; --c: #3dff9a; }
+.pc-por { transition: transform .2s, box-shadow .2s; }
+.pcard.me .pc-por { box-shadow: 0 0 16px color-mix(in srgb, var(--c) 60%, transparent); }
+.arena { background-size: 200% 200%; }
+.arena.sel { animation: gradshift 6s ease-in-out infinite; }
+.arena.sel::after { background: conic-gradient(from var(--spin), var(--a, #fff), transparent 90deg, transparent 180deg, var(--a, #fff) 270deg, transparent 360deg); }
+.fi-name h2 { background: linear-gradient(90deg, #fff, color-mix(in srgb, var(--f) 55%, #fff), #fff, color-mix(in srgb, var(--f) 75%, #fff), #fff); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: textflow 4s linear infinite; text-shadow: none; filter: drop-shadow(0 0 12px var(--f)); }
+.fi-dots i.on { background: linear-gradient(90deg, var(--f), #fff, var(--f)); background-size: 200% 100%; animation: textflow 1.6s linear infinite; }
+.fi-passive::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 35%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .12), transparent); animation: sweep 4s ease-in-out infinite; pointer-events: none; }
+
+/* ---- HUD */
+.chip-p.me { position: relative; border-color: transparent; }
+.chip-p.me::before { padding: 2px; background: conic-gradient(from var(--spin), var(--c), transparent 120deg, var(--c) 180deg, transparent 300deg, var(--c)); animation-duration: 3s; }
+.cp-pips i.on { background: radial-gradient(circle at 35% 30%, #fff, var(--c) 55%); }
+.clock { background: linear-gradient(160deg, rgba(30, 14, 64, .7), rgba(8, 4, 24, .6)); }
+.timer.low { animation: tickpop .5s ease-out infinite; }
+.banner .count { background: linear-gradient(180deg, #ffffff 30%, #9ff8ff 70%, #2ef2ff); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; text-shadow: none; filter: drop-shadow(0 0 14px #2ef2ff) drop-shadow(0 0 50px rgba(46, 242, 255, .7)); }
+.banner .go { background: linear-gradient(90deg, #fff, #ffc2e6, #ff3fa4, #ffd23f, #fff); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; text-shadow: none; filter: drop-shadow(0 0 16px #ff3fa4) drop-shadow(0 0 60px rgba(255, 63, 164, .7)); }
+.banner.on .go { animation: goin .9s cubic-bezier(.2, 1.6, .4, 1) forwards, textflow 1s linear infinite; }
+.banner .re { background: linear-gradient(90deg, transparent, rgba(8, 4, 24, .8) 15%, color-mix(in srgb, var(--c, #ff3fa4) 30%, rgba(8, 4, 24, .8)) 50%, rgba(8, 4, 24, .8) 85%, transparent); }
+.ko-row { background: linear-gradient(90deg, rgba(8, 4, 24, .7), rgba(30, 12, 60, .7)); }
+.tag.me b { background: linear-gradient(90deg, var(--c), color-mix(in srgb, var(--c) 55%, #fff), var(--c)); background-size: 200% 100%; animation: textflow 2.4s linear infinite; }
+.ab { background: linear-gradient(100deg, rgba(8, 4, 24, .66), rgba(26, 12, 56, .6)); }
+.ab.ready::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 35%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--f) 22%, transparent), transparent); animation: sweep 3.5s ease-in-out infinite; pointer-events: none; }
+.ab-sig.ready { animation: breathe 2s ease-in-out infinite; --c: var(--f); }
+.tc-btn.ready { animation: breathe 1.8s ease-in-out infinite; }
+
+/* ---- results + toasts + modals */
+.results.on .res-card { animation: cardin .7s cubic-bezier(.2, 1.3, .4, 1), gradshift 12s ease-in-out infinite; background: linear-gradient(160deg, rgba(40, 22, 86, .82), rgba(12, 6, 32, .9) 40%, color-mix(in srgb, var(--c) 18%, rgba(12, 6, 32, .9)) 80%); background-size: 200% 200%; }
+.res-label { background: linear-gradient(90deg, var(--c), #fff, var(--c)); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; text-shadow: none; animation: textflow 2.5s linear infinite; filter: drop-shadow(0 0 10px var(--c)); }
+.res-por { animation: floaty 3s ease-in-out infinite; }
+.res-table tr { animation: slidein .4s ease-out backwards; }
+.res-table tr:nth-child(2) { animation-delay: .9s; } .res-table tr:nth-child(3) { animation-delay: 1s; } .res-table tr:nth-child(4) { animation-delay: 1.1s; } .res-table tr:nth-child(5) { animation-delay: 1.2s; }
+.res-table tr.w td { background: linear-gradient(90deg, color-mix(in srgb, var(--c) 22%, transparent), rgba(255, 255, 255, .03)); }
+.toast { background: linear-gradient(100deg, rgba(8, 4, 24, .86), color-mix(in srgb, var(--c, #a64dff) 22%, rgba(8, 4, 24, .86)), rgba(8, 4, 24, .86)); background-size: 220% 100%; animation: toastin .35s cubic-bezier(.2, 1.4, .4, 1), gradshift 3s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
+}

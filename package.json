@@ -1,0 +1,16 @@
+{
+  "name": "gravity-sumo",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Gravity Sumo - cosmic neon 3D party brawler",
+  "type": "module",
+  "scripts": {
+    "build:arena": "node tools/build-arena.mjs",
+    "test:arena": "node tools/test-arena.mjs",
+    "release": "node tools/build-arena.mjs && node tools/test-arena.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright": "1.66.1"
+  }
+}

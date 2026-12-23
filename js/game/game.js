@@ -1,0 +1,290 @@
+// Top-level game controller: owns renderer/view/input/audio, the active session and the main loop.
+import { ARENA } from '../core/env.js';
+import { Renderer, QUALITY_ORDER } from '../render/renderer.js';
+import { GameView } from '../render/gameView.js';
+import { LocalInput } from '../input/input.js';
+import { HostSession, ClientSession } from './session.js';
+import { settings, saveSettings, clientId } from '../core/settings.js';
+import { FIGHTERS } from '../data/fighters.js';
+import { ARENAS } from '../data/arenas.js';
+import { clamp } from '../core/util.js';
+import * as THREE from 'three';
+const _aimV = new THREE.Vector3();
+
+const BG_KEEP = new Set(['roundStart', 'roundEnd', 'matchEnd', 'suddenDeath', 'bridgeBreak', 'puSpawn', 'pickup', 'ko']);
+
+export class Game {
+  constructor(canvas, { audio = null } = {}) {
+    this.bgEvents = [];
+    this.renderer = new Renderer(canvas);
+    this.audio = audio;
+    this.view = new GameView(this.renderer, audio);
+    this.view.bootDefer = document.readyState !== 'complete';
+    if (this.view.bootDefer) addEventListener('load', () => { this.view.bootDefer = false; }, { once: true });
+    this.input = new LocalInput();
+    this.session = null; this.mode = 'menu';
+    this.t = 0; this.last = performance.now();
+    this.frameTimes = []; this.qualityLock = settings.quality !== 'auto';
+    this.listeners = {};
+    this.applySettings();
+    this.view.setArena(ARENAS[0].id);
+    this.enterMenu();
+  }
+
+  on(ev, fn) { (this.listeners[ev] ||= []).push(fn); }
+  emit(ev, ...a) { for (const f of this.listeners[ev] || []) f(...a); }
+
+  applySettings() {
+    const q = settings.quality === 'auto' ? (settings.autoQuality && settings.autoQuality !== 'ultra' ? settings.autoQuality : 'high') : settings.quality;
+    this.renderer.setQuality(q);
+    this.view.setQuality(this.renderer.q);
+    this.view.cam.shakeOn = settings.shake;
+    this.audio?.setVolumes(settings.master, settings.music, settings.sfx);
+    this.qualityLock = settings.quality !== 'auto';
+    const mt = ['original', 'christmas', 'halloween'].includes(settings.musicTheme) ? settings.musicTheme : 'original';
+    if (this.audio) { // casual / hype: switches live with a build-up and a drop on the next bar
+      const cas = settings.casualMusic !== false;
+      if (this.audio.casual !== cas) { this.audio.casual = cas; if (this.audio.score?.track) this.audio.score.switchStyle(cas); else if (this.audio.score) this.audio.score.casual = cas; }
+    }
+    if (this.audio && this.audio.theme !== mt) { // music style: swap the menu theme / seasonal percussion live
+      this.audio.theme = mt; if (this.audio.score) this.audio.score.theme = mt;
+      const n = this.audio.track?.name; if (n) { this.audio.track.name = '_'; this.audio.music(n); } // also swaps the in-match track
+    }
+  }
+
+  // ------------------------------------------------------------------ flow
+  enterMenu() {
+    this.mode = 'menu';
+    this.view.cam.mode = 'menu';
+    this.view.clearMatchObjects();
+    this.view.setRoster(FIGHTERS.slice(0, 4).map((f, i) => ({ slot: i, fighter: f.id, name: f.name })), -1);
+    this.menuT = 0;
+    this.audio?.music('menu');
+    this.emit('mode', 'menu');
+  }
+
+  practice(fighter, opts = {}) {
+    this.closeSession();
+    const s = new HostSession({ name: settings.name, fighter, offline: true, botLevel: settings.botLevel });
+    // fill with bots for a full arena feel
+    for (let i = 1; i < (opts.players || 4); i++) if (s.lobby.slots[i].kind === 'empty') s.addBot(i, settings.botLevel);
+    if (s.lobby.slots[1].kind === 'bot') s.lobby.slots[1].bot = settings.botLevel;
+    s.lobby.arena = opts.arena || settings.lastArena || 'moon';
+    s.lobby.rounds = settings.rounds;
+    this.attach(s);
+    this.mode = 'lobby';
+    this.emit('mode', 'lobby');
+    this.previewLobby(s.lobby); // lobby events fired before attach() — show the real line-up now
+    return s;
+  }
+
+  host(fighter) {
+    this.closeSession();
+    const s = new HostSession({ name: settings.name, fighter, botLevel: settings.botLevel });
+    s.lobby.rounds = settings.rounds; s.lobby.arena = settings.lastArena || 'moon';
+    this.attach(s);
+    this.mode = 'lobby'; this.emit('mode', 'lobby');
+    this.previewLobby(s.lobby);
+    return s;
+  }
+
+  join(code, fighter) {
+    this.closeSession();
+    const s = new ClientSession({ code, name: settings.name, fighter, cid: clientId() });
+    this.attach(s);
+    this.mode = 'joining'; this.emit('mode', 'joining');
+    return s;
+  }
+
+  attach(s) {
+    this.session = s;
+    s.on('lobby', (l) => { if (this.mode === 'joining') { this.mode = 'lobby'; this.emit('mode', 'lobby'); } this.emit('lobby', l); this.previewLobby(l); });
+    s.on('start', (cfg, slot) => this.startMatch(cfg, slot));
+    s.on('end', () => { this.mode = 'lobby'; this.view.cam.mode = 'menu'; this.emit('mode', 'lobby'); this.previewLobby(s.lobby); this.audio?.music('menu'); });
+    s.on('error', (msg) => { this.emit('error', msg); });
+    s.on('status', (st) => this.emit('status', st));
+    s.on('toast', (t) => this.emit('toast', t));
+    s.on('ping', (r) => this.emit('ping', r));
+  }
+
+  previewLobby(l) {
+    if (!l) return;
+    // show the lobby line-up standing on the arena
+    const roster = [];
+    l.slots.forEach((s, i) => { if (s.kind !== 'empty') roster.push({ slot: i, fighter: s.fighter, name: s.name }); });
+    const key = JSON.stringify(roster) + l.arena;
+    if (key !== this.lobbyKey) {
+      this.lobbyKey = key;
+      this.view.setArena(l.randomArena ? this.view.arenaDef?.id || 'moon' : l.arena);
+      this.view.setRoster(roster, this.session?.localSlot ?? -1);
+    }
+  }
+
+  startMatch(cfg, slot) {
+    this.mode = 'match';
+    this.lobbyKey = null;
+    this.view.setArena(cfg.arena);
+    this.view.setRoster(cfg.players.map((p) => ({ slot: p.slot, fighter: p.fighter, name: p.name })), slot);
+    this.view.clearMatchObjects();
+    this.view.cam.mode = 'game';
+    this.input.enabled = true;
+    settings.lastArena = this.session?.lobby?.arena || cfg.arena; saveSettings();
+    this.audio?.music(cfg.arena);
+    this.emit('match', cfg, slot);
+  }
+
+  leave() { this.closeSession(); this.enterMenu(); }
+  closeSession() { if (this.session) { this.session.close(); this.session = null; } this.lobbyKey = null; }
+
+  // ------------------------------------------------------------------ loop
+  hiddenStep() {
+    if (!document.hidden || !this.session?.isHost || this.mode !== 'match') return;
+    const now = performance.now(); const dt = Math.min(0.1, (now - this.last) / 1000); this.last = now;
+    try {
+      const evs = this.session.update(dt, () => ({ mx: 0, mz: 0, pulse: false, dash: this.input.dashCount, abil: this.input.abilCount, seq: ++this.input.seq, emote: this.input.emoteN * 8 + this.input.emoteId }));
+      // keep what happened while hidden: the round/match flow (results screen, podium, scores) replays on return
+      for (const e of evs) if (BG_KEEP.has(e.type)) { if (e.type === 'roundStart') this.bgEvents.length = 0; this.bgEvents.push(e); }
+      if (this.bgEvents.length > 400) this.bgEvents.splice(0, this.bgEvents.length - 400);
+    } catch (e) { console.error(e); }
+  }
+
+  // Events the hidden-tab ticker produced: hand them to the view/UI once we're visible again,
+  // so a match that ended in the background still shows its podium and results.
+  replayHidden() {
+    const evs = this.bgEvents; this.bgEvents = [];
+    if (!evs.length || this.mode !== 'match' || !this.session) return;
+    const view = this.session.view();
+    for (const e of evs) { try { this.view.handle(e, view); } catch (err) { console.error(err); } }
+  }
+
+  frame(now) {
+    const dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000)); this.last = now; this.t += dt;
+    const s = this.session;
+    let view = null;
+    if (this.mode === 'match' && s) {
+      const camYaw = this.view.cam.yawS || 0;
+      const events = s.update(dt, () => this.input.sample(camYaw, this.aimAt));
+      view = s.view();
+      this.localPos = view?.players?.find((p) => p.slot === s.localSlot) || null;
+      if (this.bgEvents.length && !document.hidden) this.replayHidden();
+      for (const e of events) { try { this.view.handle(e, view); } catch (err) { console.error(err); } }
+      // last-resort safety: the match is over but the podium/results never appeared
+      if (view?.phase === 'matchEnd' && !this.view.podium && view.phaseT > 1.5 && this.mendFixed !== s.world) { this.mendFixed = s.world; this.view.handle({ type: 'matchEnd', w: view.matchWinner }, view); }
+      if (view) this.emit('hud', view);
+    } else {
+      view = this.idleView(dt);
+    }
+    // a quality step-down queued mid-fight lands during the countdown (or once out of the match)
+    if (this.pendingQ && (this.mode !== 'match' || view?.phase === 'intro')) this.applyQuality(this.pendingQ);
+    this.view.update(dt, view);
+    // IU Arena active-playtime flag: true only while a match is actually being played
+    const playing = this.mode === 'match' && !!view && !this.session?.paused && view.phase !== 'matchEnd' ? 'true' : 'false';
+    if (playing !== this.iuPlaying) { this.iuPlaying = playing; document.documentElement.dataset.iuPlaying = playing; }
+    this.view.tickNovas(dt);
+    this.renderer.render(dt, this.t);
+    this.autoQuality(dt);
+  }
+
+  // fighters idling on the arena behind menus / in the lobby
+  idleView(dt) {
+    this.menuT = (this.menuT || 0) + dt;
+    const def = this.view.arenaDef; if (!def) return null;
+    const ids = [...this.view.fighters.keys()];
+    const local = this.session?.localSlot ?? -1;
+    const lobby = this.mode === 'lobby' || this.mode === 'joining';
+    const others = ids.filter((s) => s !== local);
+    const cx = def.shape === 'twin' ? def.offset : 0;
+    const players = ids.map((slot, i) => {
+      let x, z, face;
+      if (lobby && slot === local) { x = cx; z = 2.2; face = Math.PI / 2 + Math.sin(this.menuT * 0.8) * 0.35; }
+      else if (lobby) {
+        const k = others.indexOf(slot), n = others.length;
+        // spread across the visible stage (the lobby panel covers the right of the screen)
+        const port = this.renderer.w < this.renderer.h, span = port ? 7 : 8.5, t = n > 1 ? k / (n - 1) - 0.5 : 0;
+        x = cx + (port ? 0 : -1.6) + t * span; z = -3.6 - Math.abs(t) * 1.4 + (k % 2) * 0.5; face = Math.atan2(2.2 - z, cx - x) + Math.sin(this.menuT + k) * 0.3;
+      } else {
+        const a = (i / Math.max(1, ids.length)) * Math.PI * 2 + Math.PI * 0.25;
+        const r = def.shape === 'twin' ? 1.8 : def.radius * 0.32;
+        x = cx + Math.cos(a) * r; z = Math.sin(a) * r;
+        face = Math.atan2(-z, cx - x) + Math.sin(this.menuT * 0.7 + i) * 0.4;
+      }
+      const cel = this.mode === 'menu' ? Math.sin(this.menuT * 0.5 + i * 1.7) > 0.93 : (lobby && this.selPop > 0 && slot === local);
+      return { slot, x, y: 0, z, vx: 0, vz: 0, face, state: 'alive', charging: false, charge: 0, pulseCd: 0, dashCd: 0, dashT: 0, heavyT: 0, stunT: 0, shield: false, blink: false, over: false, fallT: 0, hideRing: !lobby, celebrate: cel };
+    });
+    this.selPop = Math.max(0, (this.selPop || 0) - dt);
+    if (lobby && local >= 0) { this.view.cam.mode = 'select'; this.view.camOpts = { selX: cx, selZ: 2.2, portrait: this.renderer.w < this.renderer.h }; }
+    else { this.view.cam.mode = 'menu'; this.view.camOpts = { menuDist: def.shape === 'twin' ? 34 : 28 }; }
+    return {
+      phase: 'menu', phaseT: 0, roundT: 0, round: 0, sd: false, roundWinner: -1, matchWinner: -1, scores: {}, timeScale: 1,
+      arena: { r: def.radius, angle: lobby ? 0 : this.menuT * 0.03, bridge: 1, bridgeWarn: 0 }, players, powerups: [], asteroids: [], wells: [],
+    };
+  }
+  popSelect() { this.selPop = 1.2; const f = this.view.fighters.get(this.session?.localSlot); f?.onEvent('pickup'); }
+
+  // adaptive quality: step down when frames are slow, step up when there is headroom
+  autoQuality(dt) {
+    if (this.qualityLock || this.mode === 'menu' && this.t < 3) return;
+    const inMatch = this.mode === 'match';
+    this.frameTimes.push(dt);
+    if (this.frameTimes.length < 120) return;
+    const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
+    this.frameTimes = [];
+    const i = QUALITY_ORDER.indexOf(this.renderer.q.name);
+    let ni = i;
+    // mid-match only step DOWN, and only when clearly struggling (a quality switch rebuilds shaders = brief hitch).
+    // Step up only in menus, never past 'high' automatically, and never again after we've had to step down.
+    if (avg > (inMatch ? 1 / 40 : 1 / 45) && i > 0) { ni = i - 1; this.steppedDown = true; }
+    // mid-fight, a quality switch rebuilds every shader (a visible freeze): queue it for the next countdown instead
+    if (ni !== i && inMatch) { this.pendingQ = QUALITY_ORDER[ni]; return; }
+    else if (!inMatch && !this.steppedDown && avg < 1 / 58 && i < QUALITY_ORDER.indexOf('high') && (this.upCredit = (this.upCredit || 0) + 1) >= 4) { ni = i + 1; this.upCredit = 0; }
+    if (ni !== i) this.applyQuality(QUALITY_ORDER[ni]);
+  }
+  applyQuality(name) {
+    this.pendingQ = null;
+    settings.autoQuality = name; saveSettings();
+    this.renderer.setQuality(name); this.view.setQuality(this.renderer.q);
+  }
+
+  // Troubleshooting link for the local serve.py only: every 2 s post a small status snapshot to /__state
+  // (what screen / round / phase we're in, every fighter's state). Silently does nothing on other hosts.
+  // screen point -> facing angle from the local fighter to where the mouse ray hits the arena floor
+  aimAt = (sx, sy) => {
+    const me = this.localPos, cam = this.renderer.camera; if (!me || !cam) return null;
+    const ndx = (sx / this.renderer.w) * 2 - 1, ndy = -(sy / this.renderer.h) * 2 + 1;
+    const o = cam.position, d = _aimV.set(ndx, ndy, 0.5).unproject(cam).sub(o).normalize();
+    if (d.y > -0.02) return null;
+    const t = (0 - o.y) / d.y, x = o.x + d.x * t, z = o.z + d.z * t;
+    const dx = x - me.x, dz = z - me.z; if (dx * dx + dz * dz < 0.04) return null;
+    return Math.atan2(dz, dx);
+  };
+
+  start() {
+    const loop = (now) => {
+      requestAnimationFrame(loop); if (document.hidden) return;
+      // the 3D scene starts drawing once the page has loaded and its shaders are compiled (menus work meanwhile)
+      if (this.view.bootDefer || this.view.warming) { this.last = now; return; }
+      const cap = this.qualityLock ? this.renderer.q.fpsCap : 0; // battery saver (only when Low is picked by hand; Auto needs true frame times)
+      if (cap && now - (this.lastDraw || 0) < 1000 / cap - 3) return;
+      this.lastDraw = now;
+      try { this.frame(now); } catch (e) { console.error(e); this.emit('crash', e); }
+    };
+    requestAnimationFrame(loop);
+    // When the host's tab is hidden rAF stops, which would freeze the match for everyone.
+    // A worker-driven pulse keeps the authoritative sim + snapshots flowing (no rendering).
+    // IU Arena allows no workers, so there the audio clock's pulses drive the same step.
+    if (globalThis.__GS_ARENA__) {
+      this.audio?.onPulse(() => this.hiddenStep());
+      document.addEventListener('visibilitychange', () => { this.last = performance.now(); if (!document.hidden) this.replayHidden(); });
+      return;
+    }
+    try {
+      const src = 'let h=null;onmessage=e=>{clearInterval(h);if(e.data)h=setInterval(()=>postMessage(0),16)}';
+      this.ticker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      this.ticker.onmessage = () => this.hiddenStep();
+      document.addEventListener('visibilitychange', () => {
+        this.ticker.postMessage(document.hidden ? 1 : 0); this.last = performance.now();
+        if (!document.hidden) this.replayHidden();
+      });
+    } catch { /* workers unavailable: host simply pauses while hidden */ }
+  }
+}

@@ -1,0 +1,301 @@
+// Gravity Sumo audio: every sound is synthesized live with WebAudio (no files).
+// SFX: layered oscillators + filtered noise, stereo-panned by world position.
+// Music: an orchestral score (music.js) — composed themes, a different ensemble per arena,
+// with a sudden-death intensity layer. Browsers only allow audio after a user gesture:
+// call unlock() from the first click/tap/key.
+import { ARENA } from '../core/env.js';
+import { Instruments, midi } from './instruments.js';
+import { Music } from './music.js';
+
+
+export class Audio {
+  constructor() {
+    this.pulseListeners = [];
+    this.ctx = null; this.vol = { master: 0.8, music: 0.55, sfx: 0.9 };
+    this.track = null; this.wantTrack = null; this.score = null;
+    this.charge = null; this.lastHit = 0;
+  }
+
+  // ------------------------------------------------------------------ setup
+  unlock() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      const c = this.ctx = new AC({ latencyHint: 'interactive' });
+      this.out = c.createDynamicsCompressor(); this.out.threshold.value = -14; this.out.ratio.value = 4; this.out.attack.value = 0.004; this.out.release.value = 0.2;
+      this.master = c.createGain(); this.master.connect(this.out); this.out.connect(c.destination);
+      this.sfxBus = c.createGain(); this.sfxBus.connect(this.master);
+      this.musicBus = c.createGain(); this.musicBus.connect(this.master);
+      // ducking stage every track plays through (dips under the 3-2-1 countdown), with the hall reverb send after it
+      this.duck = c.createGain(); this.duck.connect(this.musicBus);
+      // shared space reverb (generated impulse) for both buses
+      this.verb = c.createConvolver(); this.verb.buffer = this.impulse(2.4, 2.8);
+      this.verbIn = c.createGain(); this.verbIn.gain.value = 1; this.verbIn.connect(this.verb);
+      const vr = c.createGain(); vr.gain.value = 0.5; this.verb.connect(vr); vr.connect(this.master);
+      // music delay (for arps)
+      this.delay = c.createDelay(1); this.delayFb = c.createGain(); this.delayFb.gain.value = 0.32;
+      this.delay.connect(this.delayFb); this.delayFb.connect(this.delay);
+      const dOut = c.createGain(); dOut.gain.value = 0.45; this.delay.connect(dOut); dOut.connect(this.musicBus);
+      this.noiseBuf = this.makeNoise();
+      this.applyVolumes();
+      // Keep the music going when the window is minimised or covered: page timers get throttled to
+      // once a second (or less) in the background, so the note scheduler is ticked from a Worker,
+      // whose timers keep running, and it schedules further ahead while hidden.
+      if (globalThis.__GS_ARENA__) { // IU Arena allows no workers: tick from the audio clock instead (it keeps running in the background)
+        this.timer = setInterval(() => this.schedule(), 25);
+        this.clockPulse();
+      } else try {
+        const src = 'setInterval(() => postMessage(0), 25);';
+        this.ticker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+        this.ticker.onmessage = () => this.schedule();
+      } catch { this.timer = setInterval(() => this.schedule(), 25); }
+      document.addEventListener('visibilitychange', () => { if (this.ctx && !document.hidden && this.ctx.state !== 'running') this.ctx.resume(); });
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (this.wantTrack && !this.track) this.music(this.wantTrack);
+  }
+  // A silent 50 ms oscillator chain: its 'ended' events come from the audio thread, so they keep
+  // arriving when the tab is hidden (unlike page timers). Drives music + the hidden host sim in Arena.
+  clockPulse() {
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    g.gain.value = 0; o.connect(g); g.connect(this.ctx.destination);
+    o.onended = () => { o.disconnect(); g.disconnect(); if (document.hidden) { this.schedule(); for (const f of this.pulseListeners) f(); } this.clockPulse(); };
+    const t = this.ctx.currentTime; o.start(t); o.stop(t + 0.05);
+  }
+  onPulse(f) { this.pulseListeners.push(f); }
+  setVolumes(master, music, sfx) { this.vol = { master, music, sfx }; this.applyVolumes(); }
+  applyVolumes() {
+    if (!this.ctx) return; const t = this.ctx.currentTime;
+    this.master.gain.setTargetAtTime(this.vol.master, t, 0.05);
+    this.musicBus.gain.setTargetAtTime(this.vol.music * 0.75, t, 0.05);
+    this.sfxBus.gain.setTargetAtTime(this.vol.sfx * 0.9, t, 0.05);
+  }
+  makeNoise() { const c = this.ctx, b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; }
+  impulse(sec, decay) {
+    const c = this.ctx, n = c.sampleRate * sec, b = c.createBuffer(2, n, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, decay); }
+    return b;
+  }
+  get ok() { return this.ctx && this.ctx.state === 'running'; }
+
+  // ------------------------------------------------------------------ voice helpers
+  // destination chain: [gain] -> panner -> sfx bus (+ reverb send)
+  chain(pan = 0, verb = 0.15, bus = this.sfxBus) {
+    const c = this.ctx, g = c.createGain(), p = c.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan)); g.connect(p); p.connect(bus);
+    if (verb > 0) { const s = c.createGain(); s.gain.value = verb; p.connect(s); s.connect(this.verbIn); }
+    return g;
+  }
+  env(g, t, a, peak, d, sus = 0) {
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), t + a);
+    g.gain.exponentialRampToValueAtTime(Math.max(sus, 0.0001), t + a + d);
+  }
+  tone({ type = 'sine', f = 440, f2 = null, t = 0, a = 0.005, d = 0.2, peak = 0.3, dest, detune = 0, glide = null }) {
+    const c = this.ctx, o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t); o.detune.value = detune;
+    if (f2) o.frequency.exponentialRampToValueAtTime(Math.max(f2, 1), t + (glide ?? a + d));
+    this.env(g, t, a, peak, d); o.connect(g); g.connect(dest);
+    o.start(t); o.stop(t + a + d + 0.05);
+    return o;
+  }
+  noise({ t = 0, a = 0.002, d = 0.2, peak = 0.3, dest, type = 'bandpass', f = 1000, f2 = null, q = 1, glide = null }) {
+    const c = this.ctx, s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; s.loop = true; fl.type = type; fl.frequency.setValueAtTime(f, t); fl.Q.value = q;
+    if (f2) fl.frequency.exponentialRampToValueAtTime(Math.max(f2, 20), t + (glide ?? a + d));
+    this.env(g, t, a, peak, d); s.connect(fl); fl.connect(g); g.connect(dest);
+    s.start(t, Math.random() * 1.5); s.stop(t + a + d + 0.05);
+  }
+
+  // ------------------------------------------------------------------ game SFX
+  // Every effect is built from acoustic-style instruments (see instruments.js):
+  // taiko/timpani/gong for impacts, harp/celesta/glock for magic, brass/horn for calls.
+  get I() {
+    if (!this.inst) { this.inst = new Instruments(this.ctx, this.noiseBuf); this.inst.bake().catch(() => { /* keep live synthesis */ }); }
+    return this.inst;
+  }
+  pulse(c = 0, over = false, pan = 0) {
+    if (!this.ok) return; const t = this.ctx.currentTime, k = Math.min(1, c), I = this.I;
+    const o = this.chain(pan, 0.22 + k * 0.25);
+    I.taiko(t, 0.7 + k * 0.3, o, 110 - k * 30);                                                         // drum body
+    this.noise({ t, d: 0.2 + k * 0.35, peak: 0.16 + k * 0.14, dest: o, type: 'lowpass', f: 2200 + k * 2000, f2: 180 }); // air push
+    if (k > 0.3) { I.timpani(38, t + 0.01, 0.5 + k * 0.4, o); I.cymbal(t, 0.25 + k * 0.4, o, 0.8 + k); }   // charged: timpani + splash
+    if (k > 0.85) I.gong(t + 0.02, 0.6, o, 55);
+    if (over) { [50, 57, 62].forEach((n) => I.brass(n, t, 0.28, 0.9, o)); I.cymbal(t, 0.6, o, 1.4); }    // overcharge: brass stab
+    this.stopCharge();
+  }
+  dash(pan = 0) {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(pan, 0.25);
+    [67, 71, 74, 79].forEach((n, i) => this.I.harp(n, t + i * 0.022, 0.55, o));                         // quick harp swipe
+    this.noise({ t, a: 0.01, d: 0.18, peak: 0.14, dest: o, type: 'bandpass', f: 600, f2: 3200, q: 1.4 });
+  }
+  blink(pan = 0) {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(pan, 0.45);
+    [84, 88, 91, 96, 100].forEach((n, i) => this.I.celesta(n, t + i * 0.035, 0.8, o));                  // celesta sparkle
+    this.noise({ t, d: 0.25, peak: 0.05, dest: o, type: 'highpass', f: 6000 });
+  }
+  hit(f = 8, kind = 'pulse', pan = 0) {
+    if (!this.ok) return; const t = this.ctx.currentTime, I = this.I;
+    if (t - this.lastHit < 0.03) return; this.lastHit = t;
+    const k = Math.min(1, f / 24), soft = kind === 'bump' ? 0.6 : 1, o = this.chain(pan, 0.12 + k * 0.15);
+    I.woodblock(t, (0.35 + k * 0.4) * soft, o, 900 - k * 350);                                           // clack
+    I.taiko(t, (0.35 + k * 0.5) * soft, o, 150 - k * 60);                                                // thud
+    if (k > 0.5) { I.timpani(36, t, k * 0.7, o); I.cymbal(t, k * 0.35, o, 0.6); }
+    if (kind === 'zap') [91, 98].forEach((n, i) => I.glock(n + Math.floor(Math.random() * 3), t + i * 0.02, 0.6, o));
+  }
+  fall(pan = 0) {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(pan, 0.45), I = this.I;
+    I.flute(91, t, 0.9, 0.9, o, 67);                                                                     // slide whistle down
+    [88, 84, 81, 76, 72, 69, 64, 60].forEach((n, i) => I.harp(n, t + 0.05 + i * 0.05, 0.45, o));       // harp gliss down
+    I.timpani(33, t + 0.55, 0.5, o);
+  }
+  nova(pan = 0) {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(pan * 0.6, 0.8), I = this.I;
+    I.gong(t, 1, o, 48); I.taiko(t, 1, o, 80); I.cymbal(t, 0.6, o, 2.2);
+    [38, 45, 50].forEach((n) => I.brass(n, t, 0.5, 0.8, o));
+  }
+  shield(pan = 0) {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(pan, 0.5);
+    [79, 83, 86, 91].forEach((n, i) => this.I.glock(n, t + i * 0.012, 0.9, o));                         // glock chord
+  }
+  bedrock(pan = 0) {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(pan, 0.3), I = this.I;
+    I.taiko(t, 1, o, 70); I.brass(31, t, 0.35, 1, o); I.brass(38, t, 0.35, 0.8, o);
+    for (let i = 0; i < 4; i++) I.woodblock(t + 0.05 + i * 0.045, 0.3, o, 500 + Math.random() * 500);
+  }
+  pickup(type = 'heavy', pan = 0) {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(pan, 0.4), I = this.I;
+    if (type === 'heavy') [36, 43, 48].forEach((n, i) => I.brass(n, t + i * 0.07, 0.22, 0.9, o));        // low tuba steps
+    else if (type === 'blink') [79, 86, 91, 98].forEach((n, i) => I.celesta(n, t + i * 0.045, 0.8, o));
+    else if (type === 'blackhole') { I.choir(50, t, 0.5, 0.7, o, { att: 0.08, rel: 0.4 }); I.choir(53, t, 0.5, 0.6, o, { att: 0.08, rel: 0.4 }); I.gong(t, 0.4, o, 70); }
+    else if (type === 'overcharge') [62, 66, 69, 74].forEach((n, i) => I.brass(n, t + i * 0.06, 0.18, 0.85, o)); // trumpet call
+    else if (type === 'shield') [72, 76, 79, 84].forEach((n, i) => I.glock(n, t + i * 0.05, 0.8, o));
+    else [72, 79, 84].forEach((n, i) => I.harp(n, t + i * 0.05, 0.7, o));
+  }
+  spawn(pan = 0) {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(pan, 0.5);
+    [72, 76, 79, 84].forEach((n, i) => this.I.harp(n, t + i * 0.04, 0.3, o));
+  }
+  well(pan = 0) {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(pan, 0.6), I = this.I;
+    I.choir(41, t, 1.2, 0.8, o, { att: 0.25, rel: 0.6 }); I.choir(44, t, 1.2, 0.6, o, { att: 0.25, rel: 0.6 });
+    I.gong(t, 0.5, o, 45);
+  }
+  count(n) {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(0, 0.3), I = this.I;
+    const note = { 3: 50, 2: 55, 1: 57 }[n] ?? 50;
+    this.duckMusic(true);
+    I.timpani(note - 12, t, 0.8, o); I.horn(note, t, 0.3, 0.8, o); I.horn(note + 7, t, 0.3, 0.5, o);
+  }
+  go() {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(0, 0.45), I = this.I;
+    [62, 66, 69, 74].forEach((n) => I.brass(n, t, 0.55, 1, o)); I.strings(50, t, 0.6, 0.9, o, { att: 0.02 });
+    I.taiko(t, 1, o, 90); I.timpani(38, t, 0.9, o); I.cymbal(t, 0.8, o, 2);
+    this.intensity = 0;
+    setTimeout(() => this.duckMusic(false), 450);
+  }
+  suddenDeath() {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(0, 0.4), I = this.I;
+    [[50, 0], [50, 0.18], [50, 0.36], [53, 0.54]].forEach(([n, dt], i) => { I.horn(n, t + dt, i === 3 ? 0.6 : 0.14, 1, o); I.horn(n + 12, t + dt, i === 3 ? 0.6 : 0.14, 0.6, o); });
+    I.timpRoll(38, t, 0.54, 0.9, o); I.gong(t + 0.54, 0.8, o, 50);
+    this.intensity = 1;
+  }
+  crumble() {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(0, 0.35), I = this.I;
+    I.timpRoll(31, t, 0.9, 0.6, o);
+    for (let i = 0; i < 9; i++) I.woodblock(t + Math.random() * 0.9, 0.25, o, 400 + Math.random() * 900);
+  }
+  roundEnd(win) {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(0, 0.45), I = this.I;
+    this.duckMusic(false);
+    if (win) { [60, 64, 67, 72, 76, 79, 84].forEach((n, i) => I.harp(n, t + i * 0.045, 0.7, o)); [60, 64, 67].forEach((n) => I.brass(n, t + 0.32, 0.6, 0.7, o)); }
+    else { [69, 65, 62, 57].forEach((n, i) => I.pizz(n, t + i * 0.13, 0.8, o)); I.timpani(33, t + 0.52, 0.5, o); }
+    this.intensity = 0;
+  }
+  victory(me) {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(0, 0.55), I = this.I;
+    const mel = me ? [[72, 0, 0.12], [72, 0.14, 0.12], [72, 0.28, 0.12], [76, 0.42, 0.4], [74, 0.84, 0.12], [76, 0.98, 0.12], [79, 1.12, 1.2]]
+                   : [[69, 0, 0.3], [72, 0.32, 0.3], [76, 0.64, 0.3], [74, 0.96, 0.9]];
+    for (const [n, dt, d] of mel) { I.brass(n, t + dt, d, 0.9, o); I.brass(n - 12, t + dt, d, 0.5, o); }
+    const end = mel[mel.length - 1][1], chord = me ? [48, 55, 60, 64, 67] : [45, 52, 57, 60, 64];
+    for (const n of chord) I.strings(n, t + end, 1.6, 0.8, o, { att: 0.1, rel: 0.9 });
+    I.timpRoll(36, t + end - 0.4, 0.4, 0.8, o); I.cymbal(t + end, 0.8, o, 2.4); I.timpani(36, t + end, 1, o);
+    [84, 88, 91, 96].forEach((n, i) => I.glock(n, t + end + 0.1 + i * 0.06, 0.6, o));
+  }
+
+  // signature abilities: each fighter gets its own little orchestral moment
+  ability(k, pan = 0) {
+    if (!this.ok) return; const t = this.ctx.currentTime, I = this.I, o = this.chain(pan, 0.4);
+    switch (k) {
+      case 'leap': I.brass(31, t, 0.38, 0.7, o, { att: 0.25 }); I.timpRoll(31, t, 0.38, 0.7, o); this.noise({ t, a: 0.2, d: 0.25, peak: 0.08, dest: o, type: 'bandpass', f: 300, f2: 1400, q: 1 }); break;
+      case 'quake': I.taiko(t, 1, o, 62); I.gong(t, 0.9, o, 41); I.timpani(26, t, 1, o); I.cymbal(t, 0.5, o, 1.6); [26, 33, 38].forEach((n) => I.brass(n, t, 0.45, 1, o)); break;
+      case 'rush': I.flute(79, t, 0.32, 0.9, o, 96); [72, 76, 79, 84, 88, 91].forEach((n, i) => I.harp(n, t + i * 0.025, 0.6, o)); this.noise({ t, a: 0.01, d: 0.35, peak: 0.16, dest: o, type: 'bandpass', f: 800, f2: 4000, q: 1.2 }); break;
+      case 'beam': [62, 69, 74, 78].forEach((n) => I.brass(n, t, 0.42, 1, o, { att: 0.02 })); I.choir(74, t, 0.45, 0.8, o, { att: 0.03, rel: 0.4 }); I.cymbal(t, 0.6, o, 1.4); I.timpani(38, t, 0.8, o); break;
+      case 'sing': I.choir(38, t, 1.9, 0.9, o, { att: 0.3, rel: 0.3 }); I.choir(41, t, 1.9, 0.7, o, { att: 0.3, rel: 0.3 }); I.strings(50, t, 1.9, 0.8, o, { att: 1.6, rel: 0.1, tremolo: 12 }); break;
+      case 'boom': I.gong(t, 1, o, 46); I.taiko(t, 1, o, 70); I.cymbal(t, 0.7, o, 2); [38, 45].forEach((n) => I.brass(n, t, 0.4, 0.9, o)); break;
+      case 'swap': [96, 91, 88, 84].forEach((n, i) => I.celesta(n, t + i * 0.03, 0.8, o)); [72, 79, 84, 91].forEach((n, i) => I.glock(n, t + 0.1 + i * 0.03, 0.7, o)); this.noise({ t, d: 0.3, peak: 0.07, dest: o, type: 'highpass', f: 5000 }); break;
+      case 'aura': I.strings(76, t, 2.6, 0.7, o, { att: 0.05, rel: 0.4, tremolo: 18 }); I.strings(83, t, 2.6, 0.5, o, { att: 0.05, rel: 0.4, tremolo: 18 }); [88, 95, 100].forEach((n, i) => I.glock(n, t + i * 0.04, 0.6, o)); break;
+      case 'fizzle': I.pizz(45, t, 0.8, o); I.pizz(44, t + 0.1, 0.7, o); break;
+    }
+  }
+
+  // held-charge riser for the LOCAL player (level 0..1, 0 = stop): tremolo strings that climb
+  chargeLevel(level) {
+    if (!this.ok) return;
+    if (level <= 0) { this.stopCharge(); return; }
+    const c = this.ctx, t = c.currentTime;
+    if (!this.charge) {
+      const fl = c.createBiquadFilter(), g = this.chain(0, 0.3), vg = c.createGain(), trem = c.createGain();
+      fl.type = 'lowpass'; fl.Q.value = 1.5; vg.gain.value = 0; trem.gain.value = 1;
+      const os = [-10, 0, 9].map((d) => { const o = c.createOscillator(); o.type = 'sawtooth'; o.detune.value = d; o.connect(fl); o.start(); return o; });
+      const o5 = c.createOscillator(); o5.type = 'sawtooth'; o5.connect(fl); o5.start(); os.push(o5);
+      const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 11; lg.gain.value = 0.45; lfo.connect(lg); lg.connect(trem.gain); lfo.start();
+      fl.connect(trem); trem.connect(vg); vg.connect(g);
+      this.charge = { os, fl, vg, lfo };
+    }
+    const ch = this.charge, f = midi(43 + level * 19);
+    ch.os.forEach((o, i) => o.frequency.setTargetAtTime(i === 3 ? f * 1.5 : f, t, 0.04));
+    ch.lfo.frequency.setTargetAtTime(9 + level * 8, t, 0.05);
+    ch.fl.frequency.setTargetAtTime(700 + level * 3000, t, 0.04);
+    ch.vg.gain.setTargetAtTime(0.025 + level * 0.05, t, 0.03);
+  }
+  stopCharge() {
+    if (!this.charge) return; const ch = this.charge, t = this.ctx.currentTime; this.charge = null;
+    ch.vg.gain.setTargetAtTime(0, t, 0.02); for (const o of ch.os) o.stop(t + 0.15); ch.lfo.stop(t + 0.15);
+  }
+
+  // ------------------------------------------------------------------ UI (marimba / woodblock / harp)
+  ui(name) {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(0, 0.12), I = this.I;
+    if (name === 'click') I.marimba(79, t, 0.7, o);
+    else if (name === 'tick') I.woodblock(t, 0.35, o, 1700);
+    else if (name === 'back') { I.marimba(74, t, 0.6, o); I.marimba(67, t + 0.06, 0.6, o); }
+    else if (name === 'error') { I.pizz(45, t, 0.9, o); I.pizz(44, t + 0.12, 0.9, o); }
+    else if (name === 'start') { [60, 64, 67, 72, 76, 79].forEach((n, i) => I.harp(n, t + i * 0.035, 0.7, o)); I.glock(84, t + 0.22, 0.6, o); }
+    else if (name === 'cooldown') { I.woodblock(t, 0.22, o, 820); I.pizz(43, t + 0.03, 0.42, o); } // soft muted 'not yet'
+    else if (name === 'swoosh') this.noise({ t, a: 0.03, d: 0.2, peak: 0.06, dest: o, type: 'bandpass', f: 500, f2: 2600, q: 1.2 });
+  }
+
+  // ------------------------------------------------------------------ music (see music.js)
+  get intensity() { return this.score ? this.score.intensity : 0; }
+  set intensity(v) { if (this.score) this.score.intensity = v; }
+  music(name) {
+    this.wantTrack = name;
+    if (!this.ctx) return;
+    if (this.track && this.track.name === name) return;
+    const t = this.ctx.currentTime;
+    if (this.track) { const old = this.track; old.gain.gain.setTargetAtTime(0, t, 0.4); setTimeout(() => old.gain.disconnect(), 3000); }
+    const gain = this.ctx.createGain(); gain.gain.value = 0; gain.gain.setTargetAtTime(1, t + 0.1, 0.6); gain.connect(this.duck);
+    const vs = this.ctx.createGain(); vs.gain.value = 0.38; gain.connect(vs); vs.connect(this.duckSend()); // concert-hall send
+    this.track = { name, gain };
+    this.duckMusic(false);
+    this.score = this.score || new Music(this); this.score.theme = this.theme || 'original'; this.score.casual = this.casual !== false;
+    this.score.intensity = 0;
+    this.score.play(name, gain);
+  }
+  schedule() { this.score?.schedule(); }
+  duckSend() { if (!this.duckVerb) { this.duckVerb = this.ctx.createGain(); this.duckVerb.connect(this.verbIn); } return this.duckVerb; }
+  // music dips while the countdown plays, then swells back in on SUMO!
+  duckMusic(on) {
+    if (!this.duck) return; const t = this.ctx.currentTime, v = on ? 0.35 : 1;
+    for (const g of [this.duck.gain, this.duckSend().gain]) { g.cancelScheduledValues(t); g.setTargetAtTime(v, t, on ? 0.12 : 0.5); }
+  }
+}
