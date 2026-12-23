@@ -189,6 +189,87 @@ export const SCORE = {
       { th: 'A', lead: [['brass', 0, 0.7], ['violin', 12, 0.6]], acc: 'waltz', accI: 'pizz', bass: 'waltz', pad: 'choir', perc: 'timp' },
     ],
   },
+  // ---------------------------------------------------------------- event music (original)
+  // fighter select / lobby: bouncy and confident — pizzicato + glockenspiel, brass stabs
+  lobby: {
+    vol: 1.75, bpm: 116, beats: 4, root: 58,
+    themes: {
+      A: { bars: [[0, 'M'], [5, 'M'], [7, 'M'], [0, 'M'], [9, 'm'], [5, 'M'], [2, 'm'], [7, 'd7']],
+        mel: mel('7:2 r:2 7:2 9:2 12:4 9:4  10:2 r:2 10:2 12:2 14:8  14:2 12:2 11:2 12:2 14:4 7:4  12:12 r:4  16:2 r:2 16:2 14:2 12:4 9:4  9:2 10:2 12:2 14:2 17:8  17:4 16:2 14:2 12:4 9:4  11:8 14:4 19:4') },
+      B: { bars: [[5, 'M'], [7, 'M'], [4, 'm'], [9, 'm'], [2, 'm'], [7, 'M'], [0, 'M'], [0, 'M']],
+        mel: mel('17:4 21:4 24:8  23:4 19:4 14:8  16:4 19:4 23:4 19:4  21:12 r:4  17:2 19:2 21:2 17:2 14:8  19:2 21:2 23:2 19:2 14:8  16:4 19:4 24:4 28:4  24:12 r:4') },
+    },
+    form: [
+      { th: 'A', lead: [['pizz', 12, 0.8], ['glock', 24, 0.3]], acc: 'stabs', bass: 'march', bassI: 'cello', pad: null, perc: 'light' },
+      { th: 'A', lead: [['flute', 12, 0.8]], acc: 'pizz', bass: 'march', bassI: 'cello', pad: 'strings', perc: 'light' },
+      { th: 'B', lead: [['strings', 12, 0.85]], acc: 'harp', bass: 'long', pad: null, perc: 'light' },
+      { th: 'A', lead: [['brass', 0, 0.7], ['celesta', 24, 0.35]], acc: 'stabs', bass: 'march', bassI: 'cello', pad: 'strings', perc: 'timp' },
+    ],
+  },
+  // match point (someone is one round from winning): heroic and tense — horns, choir, taiko
+  matchPoint: {
+    vol: 0.82, bpm: 124, beats: 4, root: 52,
+    themes: {
+      A: { bars: [[0, 'm'], [-4, 'M'], [-2, 'M'], [3, 'M'], [0, 'm'], [-4, 'M'], [5, 'm'], [7, 'M']],
+        mel: mel('7:8 12:8  11:6 12:2 7:8  10:4 7:4 5:4 7:4  10:12 r:4  7:8 15:8  14:6 12:2 11:8  12:4 15:4 17:4 15:4  14:12 r:4') },
+      B: { bars: [[5, 'm'], [-2, 'M'], [3, 'M'], [0, 'm'], [5, 'm'], [-2, 'M'], [7, 'M'], [7, 'd7']],
+        mel: mel('17:4 20:4 24:8  22:6 19:2 17:8  19:4 22:4 26:4 22:4  24:12 r:4  20:4 24:4 27:8  26:6 22:2 19:8  23:4 26:4 23:4 19:4  19:8 23:8') },
+    },
+    form: [
+      { th: 'A', lead: [['horn', 0, 0.9]], acc: 'ostinato', bass: 'march', pad: 'strings', perc: 'taiko' },
+      { th: 'A', lead: [['choir', 12, 0.8], ['horn', 0, 0.5]], acc: 'ostinato', bass: 'march', pad: 'horns', perc: 'taiko' },
+      { th: 'B', lead: [['strings', 12, 0.9], ['brass', 0, 0.5]], acc: 'stabs', bass: 'march', pad: 'choir', perc: 'action' },
+      { th: 'A', lead: [['brass', 12, 0.9], ['choir', 12, 0.5]], acc: 'ostinato', bass: 'march', pad: 'choir', perc: 'taiko' },
+    ],
+  },
+  // sudden death: the arena is collapsing — fast D-minor string ostinato, brass, relentless drums
+  sudden: {
+    vol: 1.05, bpm: 156, beats: 4, root: 50,
+    themes: {
+      A: { bars: [[0, 'm'], [0, 'm'], [-2, 'M'], [-2, 'M'], [-4, 'M'], [-4, 'M'], [-5, 'M'], [7, 'd7']],
+        mel: mel('12:2 12:2 12:2 15:2 14:4 12:4  17:6 15:2 14:4 12:4  14:2 14:2 14:2 17:2 15:4 14:4  12:12 r:4  15:2 15:2 15:2 19:2 17:4 15:4  20:6 19:2 17:4 15:4  13:4 16:4 19:4 22:4  21:12 r:4') },
+      B: { bars: [[5, 'm'], [0, 'm'], [5, 'm'], [7, 'M'], [3, 'M'], [-2, 'M'], [7, 'M'], [7, 'd7']],
+        mel: mel('17:8 20:8  19:8 15:8  17:4 20:4 24:4 20:4  19:12 r:4  15:4 19:4 22:4 19:4  17:4 14:4 10:4 14:4  19:4 23:4 26:4 23:4  24:4 19:4 r:8') },
+    },
+    form: [
+      { th: 'A', lead: [['strings', 12, 0.9]], acc: 'ostinato', bass: 'eighths', pad: 'horns', perc: 'action' },
+      { th: 'A', lead: [['brass', 12, 0.85], ['violin', 24, 0.4]], acc: 'ostinato', bass: 'eighths', pad: 'choir', perc: 'action' },
+      { th: 'B', lead: [['choir', 12, 0.8], ['brass', 0, 0.6]], acc: 'stabs', bass: 'eighths', pad: 'strings', perc: 'taiko' },
+      { th: 'A', lead: [['brass', 12, 0.9], ['strings', 24, 0.5]], acc: 'ostinato', bass: 'eighths', pad: 'choir', perc: 'action' },
+    ],
+  },
+  // podium, you won: a triumphant C-major anthem — brass, choir, glockenspiel, harp
+  victory: {
+    vol: 1.0, bpm: 100, beats: 4, root: 60,
+    themes: {
+      A: { bars: [[0, 'M'], [5, 'M'], [7, 'M'], [0, 'M'], [9, 'm'], [5, 'M'], [2, 'm'], [7, 'd7']],
+        mel: mel('0:4 4:4 7:6 12:2  12:6 9:2 5:8  7:4 11:4 14:6 12:2  12:12 r:4  16:4 12:4 9:6 16:2  17:6 16:2 14:8  14:4 17:4 21:4 17:4  19:12 r:4') },
+      B: { bars: [[5, 'M'], [0, 'M'], [7, 'M'], [0, 'M'], [5, 'M'], [0, 'M'], [7, 'd7'], [0, 'M']],
+        mel: mel('17:8 21:8  19:6 16:2 12:8  14:4 17:4 19:4 23:4  24:12 r:4  21:4 17:4 21:4 24:4  24:6 19:2 16:8  17:4 19:4 23:4 26:4  24:16') },
+    },
+    form: [
+      { th: 'A', lead: [['brass', 12, 0.85], ['strings', 12, 0.4]], acc: 'harp', bass: 'march', pad: 'strings', perc: 'timp' },
+      { th: 'A', lead: [['choir', 12, 0.8], ['glock', 24, 0.3]], acc: 'alberti', accI: 'piano', bass: 'long', pad: 'horns', perc: 'light' },
+      { th: 'B', lead: [['strings', 12, 0.9], ['horn', 0, 0.5]], acc: 'harp', bass: 'long', pad: 'choir', perc: 'timp' },
+      { th: 'A', lead: [['brass', 12, 0.9], ['choir', 12, 0.5], ['glock', 24, 0.3]], acc: 'harp', bass: 'march', pad: 'choir', perc: 'timp' },
+    ],
+  },
+  // podium, someone else won: bittersweet "next time" in A minor — piano, oboe, strings
+  defeat: {
+    vol: 1.3, bpm: 76, beats: 4, root: 57,
+    themes: {
+      A: { bars: [[0, 'm'], [-4, 'M'], [3, 'M'], [-2, 'M'], [5, 'm'], [0, 'm'], [-5, 'M'], [-5, 'M']],
+        mel: mel('12:6 11:2 12:4 7:4  8:8 7:4 3:4  7:6 5:2 3:4 7:4  5:12 r:4  8:6 7:2 5:4 8:4  7:6 3:2 0:8  2:4 4:4 7:4 11:4  11:12 r:4') },
+      B: { bars: [[3, 'M'], [-2, 'M'], [5, 'm'], [0, 'm'], [3, 'M'], [-2, 'M'], [-5, 'M'], [0, 'm']],
+        mel: mel('15:6 14:2 12:8  14:6 12:2 10:8  12:4 15:4 17:4 20:4  19:12 r:4  15:4 19:4 22:8  21:6 17:2 14:8  16:4 14:4 11:4 8:4  12:16') },
+    },
+    form: [
+      { th: 'A', lead: [['piano', 0, 0.8]], acc: 'alberti', accI: 'piano', bass: 'long', pad: null, perc: 'none' },
+      { th: 'A', lead: [['oboe', 0, 0.75]], acc: 'harp', bass: 'long', pad: 'strings', perc: 'none' },
+      { th: 'B', lead: [['strings', 0, 0.8]], acc: 'harp', bass: 'long', pad: null, perc: 'none' },
+      { th: 'A', lead: [['celesta', 12, 0.6], ['piano', 0, 0.5]], acc: 'alberti', accI: 'piano', bass: 'long', pad: 'strings', perc: 'none' },
+    ],
+  },
 };
 
 export class Music {
@@ -208,7 +289,7 @@ export class Music {
     let at = 0; const tl = [];
     for (const [idx, sec] of sc.form.entries()) { const th = sc.themes[sec.th]; const len = th.bars.length * spb; tl.push({ ...sec, theme: th, at, len, idx }); at += len; }
     const lv = this.a.ctx.createGain(); lv.gain.value = sc.vol || 1; lv.connect(out); // per-score levelling
-    const battle = !['menu', 'xmas', 'spooky'].includes(name); // in-match tracks get the drum kit + driving bass
+    const battle = !['menu', 'xmas', 'spooky', 'lobby', 'victory', 'defeat'].includes(name); // in-match tracks get the drum kit + driving bass
     this.track = { name, sc, spb, tl, total: at, step: 0, next: this.a.ctx.currentTime + 0.15, out: lv, battle };
   }
   stop() { this.track = null; }

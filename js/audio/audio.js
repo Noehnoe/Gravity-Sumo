@@ -26,7 +26,10 @@ export class Audio {
       this.sfxBus = c.createGain(); this.sfxBus.connect(this.master);
       this.musicBus = c.createGain(); this.musicBus.connect(this.master);
       // ducking stage every track plays through (dips under the 3-2-1 countdown), with the hall reverb send after it
-      this.duck = c.createGain(); this.duck.connect(this.musicBus);
+      this.duck = c.createGain();
+      // pause menu: the music goes muffled (low-pass) instead of stopping
+      this.muf = c.createBiquadFilter(); this.muf.type = 'lowpass'; this.muf.frequency.value = 20000; this.muf.Q.value = 0.5;
+      this.duck.connect(this.muf); this.muf.connect(this.musicBus);
       // shared space reverb (generated impulse) for both buses
       this.verb = c.createConvolver(); this.verb.buffer = this.impulse(2.4, 2.8);
       this.verbIn = c.createGain(); this.verbIn.gain.value = 1; this.verbIn.connect(this.verb);
@@ -191,6 +194,16 @@ export class Audio {
     I.taiko(t, 1, o, 90); I.timpani(38, t, 0.9, o); I.cymbal(t, 0.8, o, 2);
     this.intensity = 0;
     setTimeout(() => this.duckMusic(false), 450);
+  }
+  muffle(on) {
+    if (!this.muf) return; const t = this.ctx.currentTime, f = this.muf.frequency;
+    f.cancelScheduledValues(t); f.setTargetAtTime(on ? 650 : 20000, t, on ? 0.08 : 0.25);
+  }
+  // two fighters left: low strings tremble up under a timpani roll
+  tension() {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(0, 0.32), I = this.I;
+    I.timpRoll(40, t, 0.9, 0.7, o); I.strings(40, t, 1.2, 0.7, o, { att: 0.3, rel: 0.6 }); I.strings(47, t + 0.1, 1.1, 0.5, o, { att: 0.3, rel: 0.6 });
+    I.horn(52, t + 0.85, 0.5, 0.6, o); I.horn(59, t + 0.85, 0.5, 0.45, o);
   }
   suddenDeath() {
     if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(0, 0.4), I = this.I;

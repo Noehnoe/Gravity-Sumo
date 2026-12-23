@@ -586,10 +586,12 @@ export class UI {
     this.closeModals(true);
     $(this.root, `.modal-${name}`).classList.add('on'); this.modalOpen = name;
     if (name === 'pause' && this.game.session?.offline) this.game.session.paused = true;
+    if (name === 'pause') this.game.audio?.muffle(true);
   }
   closeModals(silent) {
     for (const m of this.root.querySelectorAll('.modal.on')) m.classList.remove('on');
     if (this.game.session) this.game.session.paused = false;
+    this.game.audio?.muffle(false);
     this.modalOpen = null;
   }
   openPause() {

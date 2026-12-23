@@ -73,7 +73,7 @@ export class Game {
     s.lobby.rounds = settings.rounds;
     this.attach(s);
     this.mode = 'lobby';
-    this.emit('mode', 'lobby');
+    this.emit('mode', 'lobby'); this.audio?.music('lobby');
     this.previewLobby(s.lobby); // lobby events fired before attach() — show the real line-up now
     return s;
   }
@@ -83,7 +83,7 @@ export class Game {
     const s = new HostSession({ name: settings.name, fighter, botLevel: settings.botLevel });
     s.lobby.rounds = settings.rounds; s.lobby.arena = settings.lastArena || 'moon';
     this.attach(s);
-    this.mode = 'lobby'; this.emit('mode', 'lobby');
+    this.mode = 'lobby'; this.emit('mode', 'lobby'); this.audio?.music('lobby');
     this.previewLobby(s.lobby);
     return s;
   }
@@ -98,9 +98,9 @@ export class Game {
 
   attach(s) {
     this.session = s;
-    s.on('lobby', (l) => { if (this.mode === 'joining') { this.mode = 'lobby'; this.emit('mode', 'lobby'); } this.emit('lobby', l); this.previewLobby(l); });
+    s.on('lobby', (l) => { if (this.mode === 'joining') { this.mode = 'lobby'; this.emit('mode', 'lobby'); this.audio?.music('lobby'); } this.emit('lobby', l); this.previewLobby(l); });
     s.on('start', (cfg, slot) => this.startMatch(cfg, slot));
-    s.on('end', () => { this.mode = 'lobby'; this.view.cam.mode = 'menu'; this.emit('mode', 'lobby'); this.previewLobby(s.lobby); this.audio?.music('menu'); });
+    s.on('end', () => { this.mode = 'lobby'; this.view.cam.mode = 'menu'; this.emit('mode', 'lobby'); this.audio?.music('lobby'); this.previewLobby(s.lobby); });
     s.on('error', (msg) => { this.emit('error', msg); });
     s.on('status', (st) => this.emit('status', st));
     s.on('toast', (t) => this.emit('toast', t));
@@ -129,6 +129,7 @@ export class Game {
     this.view.cam.mode = 'game';
     this.input.enabled = true;
     settings.lastArena = this.session?.lobby?.arena || cfg.arena; saveSettings();
+    this.arenaTrack = cfg.arena; this.matchCfg = cfg;
     this.audio?.music(cfg.arena);
     this.emit('match', cfg, slot);
   }
@@ -146,6 +147,24 @@ export class Game {
       for (const e of evs) if (BG_KEEP.has(e.type)) { if (e.type === 'roundStart') this.bgEvents.length = 0; this.bgEvents.push(e); }
       if (this.bgEvents.length > 400) this.bgEvents.splice(0, this.bgEvents.length - 400);
     } catch (e) { console.error(e); }
+  }
+
+  // Event music: each part of a match gets its own track (the arena theme, match point, sudden death,
+  // then a victory or a 'next time' theme on the podium) plus a sting when it comes down to two.
+  musicCue(e, view) {
+    const A = this.audio; if (!A || !view) return;
+    const need = (this.matchCfg?.roundsToWin || view.roundsToWin || 5) - 1;
+    if (e.type === 'roundStart') {
+      const point = Object.values(view.scores || {}).some((sc) => sc >= need);
+      A.music(point ? 'matchPoint' : this.arenaTrack);
+    } else if (e.type === 'suddenDeath') { A.music('sudden'); if (A.score) A.score.intensity = 0.6; }
+    else if (e.type === 'ko' && view.phase === 'play' && !e.final) {
+      const alive = view.players.filter((p) => p.state === 'alive').length;
+      if (alive === 2 && view.players.length >= 3) A.tension();
+    } else if (e.type === 'matchEnd') {
+      const ls = this.session?.localSlot ?? -1, won = ls < 0 || e.w === ls;
+      clearTimeout(this.podiumT); this.podiumT = setTimeout(() => { if (this.mode === 'match') A.music(won ? 'victory' : 'defeat'); }, 2600);
+    }
   }
 
   // Events the hidden-tab ticker produced: hand them to the view/UI once we're visible again,
@@ -168,6 +187,7 @@ export class Game {
       this.localPos = view?.players?.find((p) => p.slot === s.localSlot) || null;
       if (this.bgEvents.length && !document.hidden) this.replayHidden();
       for (const e of events) { try { this.view.handle(e, view); } catch (err) { console.error(err); } }
+      for (const e of events) this.musicCue(e, view);
       // last-resort safety: the match is over but the podium/results never appeared
       if (view?.phase === 'matchEnd' && !this.view.podium && view.phaseT > 1.5 && this.mendFixed !== s.world) { this.mendFixed = s.world; this.view.handle({ type: 'matchEnd', w: view.matchWinner }, view); }
       if (view) this.emit('hud', view);
