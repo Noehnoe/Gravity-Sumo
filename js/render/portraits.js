@@ -1,4 +1,5 @@
-// Renders a studio-lit portrait of every fighter to a data URL (used across the UI).
+// Renders a studio-lit portrait of every fighter into a small 2D canvas, then the UI copies it into
+// <canvas data-por> slots with paintPortraits(). No image URLs are built or loaded.
 import * as THREE from 'three';
 import { FIGHTERS } from '../data/fighters.js';
 import { createFighterView } from './fighters/index.js';
@@ -39,11 +40,23 @@ function renderOne(def) {
   cam.position.set(c.x + d * 0.18, c.y + d * 0.12, c.z + d); cam.lookAt(c.x, c.y - h.y * 0.02, c.z);
   r.setClearColor(0x000000, 0); r.clear();
   r.render(scene, cam);
-  cache[def.id] = canvas.toDataURL('image/png');
+  const snap = document.createElement('canvas'); snap.width = snap.height = canvas.width;
+  snap.getContext('2d').drawImage(canvas, 0, 0);
+  cache[def.id] = snap;
   scene.remove(v.root); v.dispose();
   if (FIGHTERS.every((f) => cache[f.id] !== undefined)) { r.dispose(); r.forceContextLoss(); studio = null; }
 }
-export const portrait = (id) => { if (cache[id] === undefined) { const def = FIGHTERS.find((f) => f.id === id); if (def) renderOne(def); } return cache[id] || ''; };
+export const portrait = (id) => { if (cache[id] === undefined) { const def = FIGHTERS.find((f) => f.id === id); if (def) renderOne(def); } return cache[id] || null; };
+// Markup for a portrait slot; paintPortraits(root) fills it after the HTML is inserted.
+export const portraitSlot = (id) => `<canvas class="por" width="256" height="256" data-por="${id}"></canvas>`;
+export function paintPortraits(root) {
+  for (const c of root.querySelectorAll('canvas[data-por]')) {
+    const src = portrait(c.dataset.por);
+    if (!src || c.dataset.painted === c.dataset.por) continue;
+    const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height);
+    c.dataset.painted = c.dataset.por;
+  }
+}
 export function renderPortraits(gap = 150) {
   const next = FIGHTERS.find((f) => cache[f.id] === undefined);
   if (!next) return cache;

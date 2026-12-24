@@ -13,6 +13,8 @@ export function makeCode() {
 }
 export const normalizeCode = (c) => (c || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
 
+const BROKER_ERRORS = new Set(['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected']);
+
 function friendlyError(err) {
   const t = err?.type || '';
   if (t === 'peer-unavailable') return 'No game found with that code. Check the code and that the host is still in the lobby.';
@@ -37,14 +39,33 @@ export class NetHost {
     this.code = makeCode();
     const peer = new window.Peer(PREFIX + this.code, PEER_OPTS);
     this.peer = peer;
-    peer.on('open', () => { this.tries = 0; this.emit('open', this.code); });
+    peer.on('open', () => {
+      this.tries = 0; this.retry = 0;
+      if (this.opened) { this.emit('warn', null); return; } // broker back after a drop: same room code
+      this.opened = true; this.emit('open', this.code);
+    });
     peer.on('connection', (conn) => this.accept(conn));
-    peer.on('disconnected', () => { if (!this.closed) { try { peer.reconnect(); } catch { /* ignore */ } } });
+    peer.on('disconnected', () => this.rejoinBroker(peer));
     peer.on('error', (err) => {
-      if (err.type === 'unavailable-id' && this.tries++ < 5) { peer.destroy(); this.open(); return; }
+      if (err.type === 'unavailable-id' && !this.opened && this.tries++ < 5) { peer.destroy(); this.open(); return; }
       if (err.type === 'peer-unavailable') return; // irrelevant for host
+      // Once the room exists the broker only matters for NEW players joining: the match itself runs
+      // on this device (and over already-open data channels), so a broker drop must never end it.
+      if (this.opened && BROKER_ERRORS.has(err.type)) { this.rejoinBroker(peer); return; }
       this.emit('error', friendlyError(err));
     });
+  }
+
+  rejoinBroker(peer) {
+    if (this.closed || peer !== this.peer || this.retryT) return;
+    this.emit('warn', 'Matchmaking is offline for a moment. New players can join once it reconnects.');
+    const wait = Math.min(30000, 1500 * 2 ** Math.min(this.retry++ || 0, 5));
+    this.retryT = setTimeout(() => {
+      this.retryT = null;
+      if (this.closed || peer !== this.peer || peer.destroyed) return;
+      if (!peer.disconnected) return;
+      try { peer.reconnect(); } catch { this.rejoinBroker(peer); }
+    }, wait);
   }
 
   accept(conn) {
@@ -58,7 +79,7 @@ export class NetHost {
   broadcast(msg) { for (const c of this.conns.values()) if (c.open) { try { c.send(msg); } catch { /* ignore */ } } }
   kick(id) { const c = this.conns.get(id); if (c) { this.send(id, { t: 'bye', reason: 'kicked' }); setTimeout(() => c.close(), 100); } }
   close() {
-    this.closed = true;
+    this.closed = true; clearTimeout(this.retryT);
     this.broadcast({ t: 'bye', reason: 'host-left' });
     setTimeout(() => { for (const c of this.conns.values()) c.close(); this.peer?.destroy(); }, 150);
   }

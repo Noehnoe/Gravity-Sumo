@@ -11,7 +11,7 @@ import { NAMES_LOCKED, isPresetName } from '../core/settings.js';
 const normalizeCode = ARENA ? normalizeIUCode : lanCode;
 const CODE_LEN = ARENA ? 12 : 4;
 const codeBoxes = () => Array.from({ length: CODE_LEN }, (_, i) => `<span class="code-box${ARENA && i % 4 === 3 && i < CODE_LEN - 1 ? ' gap' : ''}"></span>`).join('');
-import { portrait } from '../render/portraits.js';
+import { portrait, portraitSlot, paintPortraits } from '../render/portraits.js';
 import { TouchControls } from '../input/touch.js';
 import { cssHex, isTouchDevice, clamp } from '../core/util.js';
 import { SUDDEN_DEATH } from '../sim/arena.js';
@@ -152,6 +152,13 @@ export class UI {
     const inp = $(j, '.code-input'), boxes = j.querySelectorAll('.code-box');
     const paint = () => { const v = normalizeCode(inp.value); inp.value = v; boxes.forEach((b, i) => { b.textContent = v[i] || ''; b.classList.toggle('filled', !!v[i]); b.classList.toggle('cur', i === v.length); }); $(j, '.btn-join').disabled = v.length !== CODE_LEN; };
     inp.addEventListener('input', () => { paint(); this.sfx('tick'); if (inp.value.length === CODE_LEN) setTimeout(() => this.doJoin(), 150); });
+    inp.addEventListener('paste', (e) => {
+      const txt = e.clipboardData?.getData('text');
+      if (txt == null) return;
+      e.preventDefault();
+      inp.value = normalizeCode(txt).slice(0, CODE_LEN);
+      inp.dispatchEvent(new Event('input'));
+    });
     $(j, '.code-boxes').addEventListener('click', () => inp.focus());
     inp.addEventListener('keydown', (e) => { if (e.code === 'Enter') this.doJoin(); });
     $(j, '.btn-join').addEventListener('click', () => this.doJoin());
@@ -241,13 +248,13 @@ export class UI {
       const badge = p.kind === 'bot' ? `<button class="pc-lvl lvl-${p.bot}" ${host ? `data-l="botlvl" data-slot="${i}"` : 'disabled'}>${p.bot.toUpperCase()}</button>` : (p.dropped ? '<span class="pc-state off">OFFLINE</span>' : (p.ready || p.cid === 'host' ? '<span class="pc-state rdy">READY</span>' : '<span class="pc-state">PICKING…</span>'));
       return `<div class="pcard ${me ? 'me' : ''} ${p.kind}" style="--c:${c};--f:${cssHex(f.color)}">
         <div class="pc-num">P${i + 1}</div>
-        <div class="pc-por" ${host && p.kind === 'bot' ? `data-l="botf" data-slot="${i}" title="Change bot fighter"` : ''}>${img ? `<img src="${img}" alt="">` : `<i class="dot"></i>`}</div>
+        <div class="pc-por" ${host && p.kind === 'bot' ? `data-l="botf" data-slot="${i}" title="Change bot fighter"` : ''}>${img ? portraitSlot(f.id) : `<i class="dot"></i>`}</div>
         <div class="pc-info"><div class="pc-name">${esc(p.kind === 'bot' ? 'BOT' : p.name)}${me ? '<em>YOU</em>' : ''}${p.cid === 'host' && !offline ? '<em class="h">HOST</em>' : ''}</div><div class="pc-f">${f.name}</div></div>
         ${badge}
         ${host && i !== 0 ? `<button class="pc-x" data-l="kick" data-slot="${i}" aria-label="Remove">${ICONS.x}</button>` : ''}
       </div>`;
     }).join('');
-    $(L, '.players').innerHTML = cards;
+    $(L, '.players').innerHTML = cards; paintPortraits($(L, '.players'));
     // arena + rounds (host edits, clients view)
     $(L, '.arenas').innerHTML = ARENAS.map((a) => `<button class="arena ${!l.randomArena && l.arena === a.id ? 'sel' : ''}" data-l="arena" data-id="${a.id}" ${host ? '' : 'disabled'} style="--a:${cssHex(a.theme.edge)};--b:${cssHex(a.theme.nebulaB)}"><b>${a.name}</b><small>${a.desc}</small></button>`).join('') +
       `<button class="arena rnd ${l.randomArena ? 'sel' : ''}" data-l="random" ${host ? '' : 'disabled'}><b>RANDOM</b><small>Surprise me</small></button>`;
@@ -321,10 +328,11 @@ export class UI {
     $(H, '.chips').innerHTML = cfg.players.map((p) => {
       const f = fdef(p.fighter), img = portrait(f.id);
       return `<div class="chip-p ${p.slot === localSlot ? 'me' : ''}" data-slot="${p.slot}" style="--c:${slotCss(p.slot)};--f:${cssHex(f.color)}">
-        <div class="cp-por">${img ? `<img src="${img}" alt="">` : ''}</div>
+        <div class="cp-por">${img ? portraitSlot(f.id) : ''}</div>
         <div class="cp-body"><div class="cp-name">${esc(p.slot === localSlot ? 'YOU' : p.name)}</div>
         <div class="cp-pips">${Array.from({ length: cfg.roundsToWin }, () => '<i></i>').join('')}</div></div></div>`;
     }).join('');
+    paintPortraits($(H, '.chips'));
     $(H, '.results').classList.remove('on'); $(H, '.banner').className = 'banner';
     this.koFeed.innerHTML = '';
     this.clearTags();
@@ -540,7 +548,7 @@ export class UI {
     R.innerHTML = `
       <div class="res-card" style="--c:${slotCss(winner)};--f:${cssHex(f.color)}">
         <div class="res-label">${me ? 'VICTORY' : 'WINNER'}</div>
-        <div class="res-por"><img src="${portrait(f.id)}" alt=""></div>
+        <div class="res-por">${portrait(f.id) ? portraitSlot(f.id) : ''}</div>
         <h1>${esc(me ? 'YOU' : cfgP?.name || '')}</h1>
         <div class="res-f">${f.name} · ${f.title}</div>
         <table class="res-table"><tr><th></th><th>ROUNDS</th>${w ? '<th>KOs</th><th>FALLS</th>' : ''}</tr>
@@ -548,6 +556,7 @@ export class UI {
         </table>
         <div class="res-btns">${s?.isHost ? '<button class="btn primary" data-r="rematch">REMATCH</button><button class="btn" data-r="lobby">LOBBY</button>' : '<div class="cta-why">Waiting for the host…</div>'}<button class="btn ghost" data-r="leave">LEAVE</button></div>
       </div>`;
+    paintPortraits(R);
     setTimeout(() => R.classList.add('on'), 2800); // let the podium rise first
     this.game.audio?.victory(me);
   }
@@ -653,7 +662,9 @@ const TEMPLATE = /* html */`
     <h2>JOIN A ROOM</h2>
     <p>${ARENA ? 'Ask the host for the room code on their screen.' : 'Ask the host for the 4-letter code on their screen.'}</p>
     <div class="code-boxes${ARENA ? ' long' : ''}">${codeBoxes()}
-      <input class="code-input" maxlength="${CODE_LEN}" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" aria-label="Room code"></div>
+      ${globalThis.__GS_ARENA__
+        ? '<input class="code-input" type="text" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" aria-label="Room code">'
+        : '<input class="code-input" type="text" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" aria-label="Room code">'}</div>
     <button class="btn big primary btn-join" disabled><span>JOIN</span></button>
     <div class="join-status"></div>
     <div class="join-tip">${ARENA ? 'Everyone plays from <b>IU Arena</b> on their own device.' : 'Both devices must be on the <b>same Wi-Fi</b>.'}</div>
@@ -702,7 +713,9 @@ const TEMPLATE = /* html */`
 
 <div class="modal modal-name"><div class="panel mpanel">
   <h2>YOUR NAME</h2>
-  <div class="name-row"><input maxlength="12" spellcheck="false" autocomplete="off" aria-label="Name"${NAMES_LOCKED ? ' readonly' : ''}><button class="icon-btn" data-m="name-rnd" aria-label="Random name">🎲</button></div>
+  <div class="name-row">${globalThis.__GS_ARENA__
+    ? '<input type="text" maxlength="12" spellcheck="false" autocomplete="off" aria-label="Name" readonly>'
+    : '<input type="text" maxlength="12" spellcheck="false" autocomplete="off" aria-label="Name">'}<button class="icon-btn" data-m="name-rnd" aria-label="Random name">🎲</button></div>
   ${NAMES_LOCKED ? '<p class="name-note">Tap 🎲 to pick a space name.</p>' : ''}
   <button class="btn big primary" data-m="name-ok">SAVE</button>
 </div></div>

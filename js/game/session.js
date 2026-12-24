@@ -44,6 +44,8 @@ export class HostSession extends Emitter {
     this.net = ARENA ? new IUHost() : new NetHost();
     this.net.on('open', (code) => { this.lobby.code = code; this.emit('status', 'ready'); this.changed(); })
       .on('error', (msg) => this.emit('error', msg))
+      // matchmaking hiccups are a notice, not an error: only worth showing while people may be joining
+      .on('warn', (msg) => { if (msg && this.state === 'lobby' && msg !== this.lastWarn) this.emit('toast', msg); this.lastWarn = msg; })
       .on('join', () => { /* wait for hello */ })
       .on('data', (id, m) => this.onData(id, m))
       .on('leave', (id) => this.onLeave(id));

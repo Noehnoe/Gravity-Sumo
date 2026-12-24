@@ -29,6 +29,21 @@ await step('build is current', () => { const js = fs.readFileSync(path.join(A, '
 await step('file count and size', () => { const n = files.length, size = files.reduce((s, f) => s + fs.statSync(f).size, 0); if (n > 96) throw Error(n + ' files'); if (size > 16 * 1048576) throw Error(size + ' bytes'); return `${n} files, ${(size / 1048576).toFixed(2)} MiB`; });
 await step('ascii names, allowed types', () => { const allowed = /\.(html|css|js|png|jpe?g|webp|gif|avif|mp3|wav|ogg|woff2?|txt)$/; for (const f of files) { const r = path.relative(A, f).replace(/\\/g, '/'); if (!/^[A-Za-z0-9._\/-]+$/.test(r)) throw Error('name ' + r); if (!allowed.test(r)) throw Error('type ' + r); } });
 await step('no forbidden APIs', () => { const js = fs.readFileSync(path.join(A, 'game.js'), 'utf8'); const bad = ['new Worker', 'importScripts', 'fetch(', 'XMLHttpRequest', 'WebSocket', 'eval(', 'new Function', 'import(', 'document.write', 'localStorage', 'sessionStorage', 'navigator.sendBeacon']; const hit = bad.filter((t) => js.includes(t)); if (hit.length) throw Error(hit.join(', ')); });
+await step('no dynamic src, inputs, forms, embeds or navigation', () => {
+  const js = fs.readFileSync(path.join(A, 'game.js'), 'utf8'), html = fs.readFileSync(path.join(A, 'index.html'), 'utf8'), css = fs.readFileSync(path.join(A, 'style.css'), 'utf8');
+  const all = js + html;
+  const hit = [];
+  if (/src\s*=\s*["'`]?\$\{/.test(all)) hit.push('src="${…}"');
+  if (/\.src\s*=(?!=)/.test(js.replace(/\.src\s*==/g, ''))) hit.push('.src =');
+  if (/toDataURL\(\s*["']image\/png/.test(js) && /ns\[[^\]]+\]=\w+\.toDataURL/.test(js)) hit.push('portrait data URL');
+  for (const m of all.matchAll(/<input\b[^>]*>/g)) { const t = m[0]; if (t.includes('${')) hit.push('<input> with ${…}: ' + t.slice(0, 60)); if (/type="text"|class="code-input"/.test(t) && !/autocomplete="off"/.test(t)) hit.push('text <input> without autocomplete=off'); if (/type="text"/.test(t) && !/maxlength="\d+"/.test(t)) hit.push('text <input> without literal maxlength'); }
+  if (/<(form|iframe|embed|object|frame)\b/i.test(all)) hit.push('form/iframe/embed/object');
+  if (/<a\s[^>]*href/i.test(all)) hit.push('<a href>');
+  if (/\son[a-z]+\s*=\s*["']/i.test(html) || /<[a-z]+[^>]*\son(click|input|change|load|error|submit)\s*=/i.test(js)) hit.push('inline on* handler');
+  if (/location\s*\.\s*(href\s*=|assign|replace|reload)|\blocation\s*=(?!\s*[\d=])|window\.open\(|\.submit\(\)|requestSubmit|navigator\.share|http-equiv\s*=\s*["']?refresh/i.test(all)) hit.push('navigation/redirect/share');
+  for (const m of css.matchAll(/url\(\s*["']?([^"')]+)/g)) { const u = m[1]; if (/^(data:|#)/.test(u)) continue; if (!fs.existsSync(path.join(A, u))) hit.push('missing url(): ' + u); const parts = u.split('/'); let dir = A; for (const part of parts) { if (!fs.readdirSync(dir).includes(part)) { hit.push('case mismatch: ' + u); break; } dir = path.join(dir, part); } }
+  if (hit.length) throw Error([...new Set(hit)].join(' | '));
+});
 await step('no remote URLs in page/css', () => { const t = fs.readFileSync(path.join(A, 'index.html'), 'utf8') + fs.readFileSync(path.join(A, 'style.css'), 'utf8'); const m = t.match(/(https?:)?\/\/[a-z0-9.-]+\.[a-z]{2,}[^\s"')]*/gi); if (m) throw Error(m.slice(0, 3).join(' ')); const html = fs.readFileSync(path.join(A, 'index.html'), 'utf8'); if (!/<link rel="stylesheet" href="style.css">/.test(html) || !/<script src="game.js"><\/script>\s*<\/body>/.test(html)) throw Error('entry layout'); if (/async|type="module"|rel="icon"|manifest|preconnect/.test(html)) throw Error('page has async/module/icon/manifest/preconnect'); });
 
 // fully inlined copy for the offline launch check

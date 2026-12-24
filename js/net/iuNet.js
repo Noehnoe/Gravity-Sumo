@@ -40,14 +40,22 @@ export class IUHost {
     const a = iu();
     this.code = normalizeIUCode(a.roomCode());
     let opened = false;
+    let peerOpen = false;
+    // The match runs on the host's device, so once the room is up an IU hiccup is a notice (guests
+    // pause on their side and IU reconnects), never a reason to end the host's game.
     enterRoom({ mode: MODE, limit: LIMIT, code: this.code }, () => {
-      if (opened) return; opened = true;
+      if (opened) { // back after an offline spell: same room, restore the peer link
+        this.emit('warn', null);
+        try { if (this.peer && this.peer.disconnected !== false) this.peer.reconnect?.(); } catch { /* still reconnecting */ }
+        return;
+      }
+      opened = true;
       const peer = new a.Peer(HOST_PREFIX + this.code);
       this.peer = peer;
-      peer.on('open', () => this.emit('open', this.code));
+      peer.on('open', () => { if (peerOpen) { this.emit('warn', null); return; } peerOpen = true; this.emit('open', this.code); });
       peer.on('connection', (conn) => this.accept(conn));
-      peer.on('error', (err) => this.emit('error', err?.message || 'Connection error'));
-    }, () => this.emit('error', 'Lost connection to IU Arena. Reconnecting…'),
+      peer.on('error', (err) => { if (peerOpen) this.emit('warn', 'Connection hiccup. Reconnecting…'); else this.emit('error', err?.message || 'Connection error'); });
+    }, () => { if (opened) this.emit('warn', 'Lost connection to IU Arena. Reconnecting…'); else this.emit('error', 'Lost connection to IU Arena. Try again.'); },
     (e) => this.emit('error', e?.code === 4013 ? 'This room could not be opened. Try again.' : 'Could not open a room. Try again.'));
   }
 

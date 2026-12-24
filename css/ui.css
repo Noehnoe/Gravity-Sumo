@@ -103,7 +103,7 @@ svg { width: 1em; height: 1em; display: block; }
 @keyframes slidein { from { opacity: 0; transform: translateX(14px); } }
 .pc-num { width: 26px; font-family: var(--title); font-weight: 900; font-size: 13px; color: var(--c); text-align: center; margin-left: 4px; }
 .pc-por { width: 46px; height: 46px; flex: 0 0 46px; border-radius: 50%; background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--f) 45%, #000), #0a0418 75%); border: 2px solid var(--c); overflow: hidden; display: grid; place-items: center; }
-.pc-por img { width: 118%; height: 118%; object-fit: cover; }
+.pc-por img, .pc-por canvas { width: 118%; height: 118%; object-fit: cover; }
 .pc-por[data-l] { cursor: pointer; }
 .pc-por .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--f); }
 .pc-info { flex: 1; min-width: 0; }
@@ -182,7 +182,7 @@ svg { width: 1em; height: 1em; display: block; }
 .chip-p.me { border-color: var(--c); box-shadow: 0 0 16px color-mix(in srgb, var(--c) 45%, transparent); }
 .chip-p.ko { opacity: .4; filter: grayscale(1); transform: scale(.94); }
 .cp-por { width: 34px; height: 34px; border-radius: 50%; overflow: hidden; border: 2px solid var(--c); background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--f) 45%, #000), #0a0418 75%); }
-.cp-por img { width: 118%; height: 118%; margin: 0 0 0 -9%; object-fit: cover; }
+.cp-por img, .cp-por canvas { width: 118%; height: 118%; margin: 0 0 0 -9%; object-fit: cover; }
 .cp-name { font-weight: 700; font-size: 14px; line-height: 1; max-width: 90px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cp-pips { display: flex; gap: 3px; margin-top: 4px; }
 .cp-pips i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--c) 70%, transparent); }
@@ -233,7 +233,7 @@ svg { width: 1em; height: 1em; display: block; }
 @keyframes cardin { from { transform: translateY(30px) scale(.9); opacity: 0; } }
 .res-label { font-family: var(--title); font-weight: 900; font-size: 15px; letter-spacing: .5em; color: var(--c); text-shadow: 0 0 16px var(--c); }
 .res-por { width: 120px; height: 120px; margin: 10px auto 4px; border-radius: 50%; border: 3px solid var(--c); background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--f) 55%, #000), #0a0418 75%); overflow: hidden; box-shadow: 0 0 40px color-mix(in srgb, var(--c) 60%, transparent); }
-.res-por img { width: 118%; height: 118%; margin-left: -9%; }
+.res-por img, .res-por canvas { width: 118%; height: 118%; margin-left: -9%; }
 .res-card h1 { margin: 6px 0 0; font-family: var(--title); font-weight: 900; font-size: 34px; letter-spacing: .08em; }
 .res-f { font-size: 14px; font-weight: 700; letter-spacing: .16em; color: rgba(255, 255, 255, .6); text-transform: uppercase; }
 .res-table { width: 100%; margin: 16px 0 14px; border-collapse: collapse; font-weight: 700; font-size: 16px; }
