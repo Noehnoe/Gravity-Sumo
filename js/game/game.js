@@ -21,7 +21,7 @@ export class Game {
     this.audio = audio;
     this.view = new GameView(this.renderer, audio);
     this.view.bootDefer = document.readyState !== 'complete';
-    if (this.view.bootDefer) addEventListener('load', () => { this.view.bootDefer = false; }, { once: true });
+    if (this.view.bootDefer) addEventListener('load', () => this.view.bootReady(), { once: true });
     this.input = new LocalInput();
     this.session = null; this.mode = 'menu';
     this.t = 0; this.last = performance.now();
@@ -139,7 +139,7 @@ export class Game {
     if (key !== this.lobbyKey) {
       this.lobbyKey = key;
       this.view.setArena(l.randomArena ? this.view.arenaDef?.id || 'moon' : l.arena);
-      this.view.setRoster(roster, this.session?.localSlot ?? -1);
+      this.view.setRoster(roster, this.session?.localSlot ?? -1, { lobby: true });
     }
   }
 

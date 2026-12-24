@@ -15,6 +15,21 @@ export const normalizeCode = (c) => (c || '').toUpperCase().replace(/[^A-Z]/g, '
 
 const BROKER_ERRORS = new Set(['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected']);
 
+// The PeerJS library (~2 s of start-up work in some browsers) is only loaded when someone actually
+// hosts or joins, so the page and Practice start fast. (Not part of the IU Arena build at all.)
+let peerLib = null;
+function loadPeerJS() {
+  if (window.Peer) return Promise.resolve(true);
+  if (globalThis.__GS_ARENA__) return Promise.resolve(false);
+  return (peerLib ||= new Promise((resolve) => {
+    const s = document.createElement('script');
+    s.onload = () => resolve(!!window.Peer);
+    s.onerror = () => { peerLib = null; resolve(false); };
+    s.setAttribute('src', 'vendor/peerjs.min.js');
+    document.head.appendChild(s);
+  }));
+}
+
 function friendlyError(err) {
   const t = err?.type || '';
   if (t === 'peer-unavailable') return 'No game found with that code. Check the code and that the host is still in the lobby.';
@@ -35,7 +50,7 @@ export class NetHost {
   emit(ev, ...a) { this.handlers[ev]?.(...a); }
 
   open() {
-    if (!window.Peer) { this.emit('error', 'Multiplayer library failed to load.'); return; }
+    if (!window.Peer) { loadPeerJS().then((ok) => { if (this.closed) return; if (ok) this.open(); else this.emit('error', 'Multiplayer library failed to load.'); }); return; }
     this.code = makeCode();
     const peer = new window.Peer(PREFIX + this.code, PEER_OPTS);
     this.peer = peer;
@@ -91,7 +106,7 @@ export class NetClient {
   emit(ev, ...a) { this.handlers[ev]?.(...a); }
 
   connect(code) {
-    if (!window.Peer) { this.emit('error', 'Multiplayer library failed to load.'); return; }
+    if (!window.Peer) { loadPeerJS().then((ok) => { if (this.closed) return; if (ok) this.connect(code); else this.emit('error', 'Multiplayer library failed to load.'); }); return; }
     const peer = new window.Peer(PEER_OPTS);
     this.peer = peer;
     let opened = false;

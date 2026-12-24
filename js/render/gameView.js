@@ -44,12 +44,36 @@ export class GameView {
     this.sky.build(def.theme, this.r.q);
     this.arena.build(def, this.r.q);
     this.scene.fog.color.set(def.theme.fog);
-    this.buildEnv();
+    if (this.bootDefer) this.envPending = true; else this.buildEnv();
+  }
+
+  // three.js builds a separate shader for every lit material per NUMBER of point lights. Each fighter
+  // carries a glow light, so 4 fighters on the title, 2 in a practice lobby, 3 after adding a bot ...
+  // recompiled the whole scene (~90 shaders, a long freeze) on every line-up change. Zero-brightness
+  // spare lights keep the count at 4 (the most fighters a match can have), so nothing recompiles.
+  padFighterLights() {
+    const used = [...this.fighters.values()].filter((f) => f.pl).length;
+    const want = this.r.q.lights ? Math.max(0, 4 - used) : 0;
+    this.spareLights ||= [];
+    while (this.spareLights.length < want) { const l = new THREE.PointLight(0xffffff, 0, 1, 2); l.position.set(0, -200, 0); this.scene.add(l); this.spareLights.push(l); }
+    while (this.spareLights.length > want) this.scene.remove(this.spareLights.pop());
+  }
+
+  // Page finished loading: the work held back so the page loads fast (nothing is drawn before this)
+  bootReady() {
+    this.bootDefer = false;
+    if (this.envPending) { this.envPending = false; this.buildEnv(); }
+    if (this.prewarmPending) { this.prewarmPending = false; this.prewarm(true); }
   }
 
   buildEnv() {
     // reflection probe from the sky (gives glossy fighters a nebula to reflect)
-    const pm = new THREE.PMREMGenerator(this.r.gl);
+    this.envCache ||= new Map();
+    const cached = this.envCache.get(this.arenaDef.id);
+    if (cached) { this.scene.environment = cached; this.scene.environmentIntensity = 0.65; return; }
+    // one generator for the whole session: disposing it threw its blur shader away, so every arena
+    // change recompiled it (a visible stall in the lobby)
+    const pm = (this.pmrem ||= new THREE.PMREMGenerator(this.r.gl));
     const envScene = new THREE.Scene();
     const sky = new Sky(envScene); sky.build(this.arenaDef.theme, { stars: 0.3 });
     sky.update(0, new THREE.PerspectiveCamera());
@@ -59,29 +83,37 @@ export class GameView {
     const box = (c, x, y, z, s) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(6), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); envScene.add(m); };
     box(this.arenaDef.theme.key, -20, 40, 20, 30); box(this.arenaDef.theme.rim, 30, 10, -30, 25); box(this.arenaDef.theme.fill, 30, 5, 30, 18);
     const rt = pm.fromScene(envScene, 0.02);
-    if (this.scene.environment) this.scene.environment.dispose();
+    this.envCache.set(this.arenaDef.id, rt.texture); // at most one per arena, kept for the session
     this.scene.environment = rt.texture;
     this.scene.environmentIntensity = 0.65;
-    sky.dispose(); pm.dispose();
+    sky.dispose();
+    envScene.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
   }
 
-  setRoster(players, localSlot) {
+  // lobby = true: only fighters whose slot / fighter / local flag changed are rebuilt.
+  // Matches rebuild everyone and warm every shader up during their countdown.
+  setRoster(players, localSlot, { lobby = false } = {}) {
     this.clearPodium();
-    for (const f of this.fighters.values()) f.dispose();
-    this.fighters.clear();
+    const key = (p) => `${p.slot}|${p.fighter}|${p.slot === localSlot}|${this.r.q.lights}`;
+    const keep = new Map();
+    if (lobby) for (const p of players) { const v = this.fighters.get(p.slot); if (v && v.rosterKey === key(p)) keep.set(p.slot, v); }
+    for (const [slot, f] of this.fighters) if (keep.get(slot) !== f) { this.scene.remove(f.root); f.dispose(); }
+    this.fighters = new Map(keep);
     this.localSlot = localSlot;
     this.roster = players;
     for (const p of players) {
+      if (keep.has(p.slot)) { const v = keep.get(p.slot); v.name = p.name; continue; }
       const v = createFighterView(p.fighter, { slotColor: SLOT_COLORS[p.slot], local: p.slot === localSlot, lights: this.r.q.lights });
       v.stats = fighterStats(p.fighter);
-      v.slot = p.slot; v.name = p.name;
+      v.slot = p.slot; v.name = p.name; v.rosterKey = key(p);
       this.scene.add(v.root);
       this.fighters.set(p.slot, v);
     }
-    // at boot the shader warm-up waits until the page has loaded (it blocks for a few seconds on
-    // some GPUs); the title screen draws meanwhile. Matches always warm up during their countdown.
-    if (this.bootDefer) { clearTimeout(this.pwT); this.pwT = setTimeout(() => this.prewarm(true), 60); }
-    else this.prewarm();
+    this.padFighterLights();
+    if (this.bootDefer) { this.prewarmPending = true; return; } // runs right after the page has loaded
+    // lobby: every fighter's shaders were compiled at start-up and are kept alive (warmHolder), so a
+    // new fighter appears instantly with nothing to compile
+    if (!lobby) this.prewarm();
   }
 
   // Compile every shader a match can need up front (power-ups, asteroids, wells, effects), so the
@@ -96,6 +128,17 @@ export class GameView {
     const wells = this.wellViews.length; this.updateWells(0, [{ x: 0, z: 0, t: 1 }]);
     this.fx.ring(0, 0, 1, 0xffffff, { alpha: 0, dur: 0.01 }); this.fx.dome(0, -50, 0, 1, 0xffffff, { alpha: 0, dur: 0.01 }); this.fx.flash(0, -50, 0, 0xffffff, 0.01, 0.01, 0);
     // hidden parts (KO eyes, alt mouths, shield bubbles, auras) only compile when first shown — so show them for the compile
+    // every fighter type, not just the ones on screen: switching fighters in the lobby then compiles
+    // nothing. These copies are never drawn or disposed (disposing a fighter's materials deletes its
+    // shaders when it was the last of its kind), so the programs stay ready for the whole session.
+    if (!this.warmHolder) {
+      this.warmHolder = FIGHTERS.map((f, i) => {
+        const v = createFighterView(f.id, { slotColor: SLOT_COLORS[i % SLOT_COLORS.length], local: i === 0, lights: false });
+        v.update(0.016, { x: 0, y: 0, z: -40, vx: 0, vz: 0, face: 0, state: 'alive', pulseCd: 0, dashCd: 0 }, {});
+        tmp.add(v.root); return v;
+      });
+      this.warmHolderTier = this.r.q;
+    }
     const hidden = []; this.scene.traverse((o) => { if (!o.visible && !o.isLight) { hidden.push(o); o.visible = true; } });
     // compile against the composer's render target: that's what we really draw into (linear, no tonemap),
     // and the program variant differs from drawing straight to the canvas
@@ -105,6 +148,7 @@ export class GameView {
       try { gl.setRenderTarget(this.r.composer.readBuffer); gl.render(this.scene, this.r.camera); } catch (e) { console.warn('prewarm', e); }
       gl.setRenderTarget(prev);
       for (const o of hidden) o.visible = false;
+      for (const v of this.warmHolder || []) v.root.removeFromParent();
       drop(tmp);
       if (!wells) { for (const w of this.wellViews) drop(w.g); this.wellViews = []; } else this.updateWells(0, []);
       this.warming = false;
