@@ -270,26 +270,277 @@ export const SCORE = {
       { th: 'A', lead: [['celesta', 12, 0.6], ['piano', 0, 0.5]], acc: 'alberti', accI: 'piano', bass: 'long', pad: 'strings', perc: 'none' },
     ],
   },
+  // easter menu (original): "Spring Meadow" - a D-major country waltz: flute, oboe, harp, birdsong
+  eMenu: {
+    vol: 1.5, bpm: 96, beats: 3, root: 62,
+    themes: {
+      A: { bars: [[0, 'M'], [7, 'M'], [9, 'm'], [5, 'M'], [0, 'M'], [5, 'M'], [7, 'M'], [0, 'M']],
+        mel: mel('4:4 7:4 12:4  11:6 9:2 7:4  9:4 12:4 16:4  14:8 r:4  12:4 16:4 19:4  17:6 16:2 14:4  14:4 11:4 7:4  12:8 r:4') },
+      B: { bars: [[5, 'M'], [0, 'M'], [7, 'M'], [9, 'm'], [5, 'M'], [0, 'M'], [2, 'm'], [7, 'M']],
+        mel: mel('17:4 21:4 24:4  19:6 16:2 12:4  14:4 19:4 23:4  21:8 r:4  17:4 21:4 26:4  24:6 19:2 16:4  17:4 14:4 9:4  11:8 14:4') },
+    },
+    form: [
+      { th: 'A', lead: [['flute', 0, 0.8]], acc: 'harp', bass: 'waltz', pad: null, perc: 'light' },
+      { th: 'A', lead: [['oboe', 0, 0.75], ['glock', 12, 0.25]], acc: 'waltz', accI: 'pizz', bass: 'waltz', pad: 'strings', perc: 'light' },
+      { th: 'B', lead: [['strings', 0, 0.8]], acc: 'harp', bass: 'waltz', pad: null, perc: 'light' },
+      { th: 'A', lead: [['celesta', 12, 0.5], ['flute', 0, 0.6]], acc: 'harp', bass: 'waltz', pad: 'strings', perc: 'light' },
+    ],
+  },
+  // easter battle 1 (original): "Bunny Hop" - bouncy C major, marimba then flute and brass
+  eHop: {
+    vol: 1.05, bpm: 138, beats: 4, root: 60,
+    themes: {
+      A: { bars: [[0, 'M'], [0, 'M'], [5, 'M'], [7, 'M'], [0, 'M'], [9, 'm'], [5, 'M'], [7, 'd7']],
+        mel: mel('12:2 r:2 12:2 14:2 16:4 12:4  19:2 r:2 19:2 16:2 12:8  17:2 r:2 17:2 21:2 24:4 21:4  19:4 17:4 14:4 11:4  12:2 r:2 12:2 14:2 16:4 19:4  21:2 r:2 21:2 19:2 16:8  17:4 21:4 19:4 17:4  14:4 16:4 19:8') },
+      B: { bars: [[5, 'M'], [0, 'M'], [5, 'M'], [7, 'M'], [9, 'm'], [4, 'm'], [5, 'M'], [7, 'M']],
+        mel: mel('21:4 24:4 21:4 17:4  19:4 16:4 12:8  17:2 19:2 21:2 22:2 24:4 21:4  19:12 r:4  21:2 r:2 21:2 24:2 28:4 24:4  23:4 19:4 16:8  17:4 21:4 24:4 21:4  19:4 23:4 26:8') },
+    },
+    form: [
+      { th: 'A', lead: [['marimba', 0, 0.9]], acc: 'pizz', bass: 'march', pad: null, perc: 'light' },
+      { th: 'A', lead: [['flute', 12, 0.8], ['marimba', 0, 0.4]], acc: 'alberti', accI: 'marimba', bass: 'march', pad: 'strings', perc: 'timp' },
+      { th: 'B', lead: [['strings', 12, 0.85], ['glock', 24, 0.3]], acc: 'harp', bass: 'long', pad: null, perc: 'light' },
+      { th: 'A', lead: [['brass', 0, 0.8], ['flute', 12, 0.5]], acc: 'stabs', bass: 'march', pad: 'strings', perc: 'action' },
+    ],
+  },
+  // easter battle 2 (original): "Egg Hunt" - a quick G-major dance in 3, flute, fiddle and oboe
+  eGarden: {
+    vol: 1.4, bpm: 168, beats: 3, root: 55,
+    themes: {
+      A: { bars: [[0, 'M'], [0, 'M'], [7, 'M'], [7, 'M'], [5, 'M'], [0, 'M'], [2, 'm'], [7, 'M']],
+        mel: mel('12:2 14:2 16:4 19:4  16:4 12:4 7:4  11:2 12:2 14:4 19:4  14:8 r:4  17:2 16:2 14:4 21:4  19:4 16:4 12:4  14:2 16:2 17:4 14:4  11:8 r:4') },
+      B: { bars: [[9, 'm'], [5, 'M'], [0, 'M'], [7, 'M'], [9, 'm'], [5, 'M'], [7, 'M'], [0, 'M']],
+        mel: mel('21:4 24:4 28:4  24:6 21:2 17:4  19:4 24:4 28:4  26:8 r:4  24:2 26:2 28:4 24:4  21:4 17:4 21:4  23:4 26:4 23:4  24:8 r:4') },
+    },
+    form: [
+      { th: 'A', lead: [['flute', 12, 0.85]], acc: 'waltz', accI: 'pizz', bass: 'waltz', pad: null, perc: 'light' },
+      { th: 'A', lead: [['violin', 12, 0.8], ['glock', 24, 0.25]], acc: 'waltz', accI: 'marimba', bass: 'waltz', pad: 'strings', perc: 'light' },
+      { th: 'B', lead: [['oboe', 12, 0.8]], acc: 'harp', bass: 'waltz', pad: null, perc: 'timp' },
+      { th: 'A', lead: [['flute', 12, 0.7], ['brass', 0, 0.5]], acc: 'waltz', accI: 'pizz', bass: 'waltz', pad: 'choir', perc: 'timp' },
+    ],
+  },
+  // summer menu (original): "Sunset Beach" - laid-back C major sevenths, steel pan over offbeat guitar
+  sMenu: {
+    vol: 2.7, bpm: 96, beats: 4, root: 60,
+    themes: {
+      A: { bars: [[0, 'M7'], [9, 'm7'], [5, 'M7'], [7, 'd7'], [0, 'M7'], [9, 'm7'], [2, 'm7'], [7, 'd7']],
+        mel: mel('16:4 14:2 12:2 14:8  16:2 19:2 21:4 19:8  17:4 16:2 14:2 12:4 9:4  11:12 r:4  16:4 14:2 12:2 14:4 16:4  19:2 21:2 24:4 21:8  17:4 21:4 17:4 14:4  14:12 r:4') },
+      B: { bars: [[5, 'M7'], [4, 'm7'], [2, 'm7'], [7, 'd7'], [5, 'M7'], [4, 'm7'], [2, 'm7'], [0, 'M7']],
+        mel: mel('21:4 19:4 17:4 16:4  19:6 16:2 11:8  17:4 14:4 12:4 9:4  11:4 14:4 19:8  21:2 24:2 26:4 24:4 21:4  23:4 19:4 16:8  17:2 16:2 14:4 17:4 14:4  12:16') },
+    },
+    form: [
+      { th: 'A', lead: [['steel', 0, 0.85]], acc: 'skank', bass: 'march', bassI: 'pluck', pad: null, perc: 'light' },
+      { th: 'A', lead: [['marimba', 12, 0.7], ['steel', 0, 0.5]], acc: 'skank', bass: 'march', bassI: 'pluck', pad: 'strings', perc: 'light' },
+      { th: 'B', lead: [['flute', 12, 0.75]], acc: 'harp', accI: 'pluck', bass: 'long', pad: null, perc: 'light' },
+      { th: 'A', lead: [['steel', 12, 0.7], ['strings', 0, 0.4]], acc: 'skank', bass: 'march', bassI: 'pluck', pad: 'strings', perc: 'light' },
+    ],
+  },
+  // summer battle 1 (original): "Surf's Up" - sunny D major, steel pans, brass hits, beach percussion
+  sSurf: {
+    vol: 1.4, bpm: 150, beats: 4, root: 62,
+    themes: {
+      A: { bars: [[0, 'M'], [5, 'M'], [7, 'M'], [5, 'M'], [0, 'M'], [5, 'M'], [7, 'M'], [0, 'M']],
+        mel: mel('12:2 12:2 14:2 16:2 19:4 16:4  17:2 17:2 16:2 14:2 12:4 9:4  11:2 11:2 12:2 14:2 19:4 14:4  17:8 21:8  12:2 12:2 14:2 16:2 19:4 21:4  24:2 21:2 19:2 17:2 21:4 17:4  19:2 17:2 16:2 14:2 11:4 14:4  12:12 r:4') },
+      B: { bars: [[9, 'm'], [5, 'M'], [0, 'M'], [7, 'M'], [9, 'm'], [5, 'M'], [2, 'm'], [7, 'M']],
+        mel: mel('21:4 24:4 28:4 24:4  21:4 17:4 21:8  19:4 24:4 28:4 31:4  26:12 r:4  28:2 26:2 24:4 21:4 24:4  29:4 24:4 21:8  26:2 24:2 21:4 17:4 14:4  19:16') },
+    },
+    form: [
+      { th: 'A', lead: [['steel', 0, 0.9]], acc: 'skank', bass: 'eighths', bassI: 'pluck', pad: null, perc: 'action' },
+      { th: 'A', lead: [['brass', 0, 0.8], ['steel', 12, 0.4]], acc: 'stabs', bass: 'eighths', bassI: 'pluck', pad: null, perc: 'action' },
+      { th: 'B', lead: [['marimba', 0, 0.85], ['flute', 12, 0.5]], acc: 'skank', bass: 'march', bassI: 'pluck', pad: 'strings', perc: 'light' },
+      { th: 'A', lead: [['steel', 0, 0.85], ['brass', -12, 0.5]], acc: 'skank', bass: 'eighths', bassI: 'pluck', pad: 'horns', perc: 'action' },
+    ],
+  },
+  // summer battle 2 (original): "Tiki Torch" - A-minor island groove, marimba and flute over hand drums
+  sTiki: {
+    vol: 1.15, bpm: 132, beats: 4, root: 57,
+    themes: {
+      A: { bars: [[0, 'm'], [0, 'm'], [5, 'm'], [7, 'M'], [0, 'm'], [8, 'M'], [5, 'm'], [7, 'd7']],
+        mel: mel('12:3 10:3 12:2 15:4 12:4  10:2 12:2 7:4 r:8  8:3 10:3 12:2 17:4 15:4  14:8 11:8  12:3 10:3 12:2 15:4 19:4  20:3 19:3 15:2 12:8  17:4 15:4 14:4 12:4  11:12 r:4') },
+      B: { bars: [[8, 'M'], [3, 'M'], [10, 'M'], [7, 'M'], [8, 'M'], [3, 'M'], [5, 'm'], [7, 'M']],
+        mel: mel('20:4 24:4 27:4 24:4  22:6 19:2 15:8  22:4 26:4 29:4 26:4  23:12 r:4  24:3 22:3 20:2 24:4 27:4  26:3 22:3 19:2 15:8  17:4 20:4 24:4 20:4  19:16') },
+    },
+    form: [
+      { th: 'A', lead: [['marimba', 12, 0.9]], acc: 'skank', bass: 'march', bassI: 'pluck', pad: null, perc: 'taiko' },
+      { th: 'A', lead: [['flute', 12, 0.8], ['marimba', 0, 0.4]], acc: 'skank', bass: 'march', bassI: 'pluck', pad: 'choir', perc: 'taiko' },
+      { th: 'B', lead: [['steel', 0, 0.85]], acc: 'harp', accI: 'marimba', bass: 'long', pad: 'strings', perc: 'timp' },
+      { th: 'A', lead: [['brass', 0, 0.8], ['marimba', 12, 0.5]], acc: 'stabs', bass: 'eighths', pad: 'choir', perc: 'action' },
+    ],
+  },
+  // autumn menu (original): "Falling Leaves" - a cosy A-minor waltz, guitar, oboe and fiddle
+  aMenu: {
+    vol: 1.25, bpm: 88, beats: 3, root: 57,
+    themes: {
+      A: { bars: [[0, 'm'], [-2, 'M'], [-4, 'M'], [-5, 'M'], [0, 'm'], [-2, 'M'], [5, 'm'], [7, 'M']],
+        mel: mel('12:4 15:4 14:4  14:6 12:2 10:4  8:4 12:4 15:4  14:8 r:4  12:4 15:4 19:4  17:6 15:2 14:4  17:4 15:4 12:4  11:8 r:4') },
+      B: { bars: [[3, 'M'], [-2, 'M'], [5, 'm'], [0, 'm'], [3, 'M'], [-2, 'M'], [-4, 'M'], [-5, 'M']],
+        mel: mel('15:4 19:4 22:4  22:6 19:2 17:4  17:4 20:4 24:4  24:8 r:4  22:4 19:4 15:4  17:6 14:2 10:4  12:4 15:4 20:4  19:8 r:4') },
+    },
+    form: [
+      { th: 'A', lead: [['pluck', 12, 0.8]], acc: 'waltz', accI: 'pluck', bass: 'waltz', pad: null, perc: 'none' },
+      { th: 'A', lead: [['oboe', 12, 0.75]], acc: 'harp', accI: 'pluck', bass: 'waltz', pad: 'strings', perc: 'light' },
+      { th: 'B', lead: [['violin', 12, 0.8]], acc: 'waltz', accI: 'pizz', bass: 'waltz', pad: null, perc: 'light' },
+      { th: 'A', lead: [['flute', 12, 0.7], ['pluck', 0, 0.4]], acc: 'harp', accI: 'pluck', bass: 'waltz', pad: 'strings', perc: 'light' },
+    ],
+  },
+  // autumn battle 1 (original): "Harvest Jig" - a fast D-major fiddle reel with guitar and cello
+  aReel: {
+    vol: 1.55, bpm: 152, beats: 4, root: 62,
+    themes: {
+      A: { bars: [[0, 'M'], [0, 'M'], [7, 'M'], [7, 'M'], [0, 'M'], [5, 'M'], [7, 'M'], [0, 'M']],
+        mel: mel('12:2 14:2 16:2 12:2 19:2 16:2 12:2 16:2  14:2 16:2 17:2 14:2 16:4 12:4  11:2 12:2 14:2 11:2 19:2 14:2 11:2 14:2  12:4 14:4 11:8  12:2 14:2 16:2 12:2 19:2 21:2 24:2 21:2  17:2 21:2 24:2 21:2 17:4 14:4  19:2 17:2 16:2 14:2 11:2 14:2 7:4  12:12 r:4') },
+      B: { bars: [[9, 'm'], [5, 'M'], [0, 'M'], [7, 'M'], [9, 'm'], [5, 'M'], [7, 'M'], [0, 'M']],
+        mel: mel('21:2 24:2 21:2 16:2 21:4 24:4  24:2 21:2 17:2 21:2 24:8  24:2 19:2 16:2 19:2 24:4 28:4  26:2 23:2 19:2 23:2 26:8  28:2 24:2 21:2 24:2 28:4 24:4  29:2 24:2 21:2 17:2 21:8  26:2 23:2 19:2 23:2 26:4 23:4  24:12 r:4') },
+    },
+    form: [
+      { th: 'A', lead: [['violin', 0, 0.9]], acc: 'alberti', accI: 'pluck', bass: 'eighths', bassI: 'cello', pad: null, perc: 'light' },
+      { th: 'A', lead: [['flute', 12, 0.75], ['violin', 0, 0.5]], acc: 'alberti', accI: 'pluck', bass: 'eighths', bassI: 'cello', pad: 'strings', perc: 'timp' },
+      { th: 'B', lead: [['violin', 0, 0.85]], acc: 'pizz', bass: 'march', bassI: 'cello', pad: null, perc: 'light' },
+      { th: 'A', lead: [['violin', 0, 0.85], ['brass', -12, 0.4]], acc: 'stabs', bass: 'eighths', bassI: 'cello', pad: 'strings', perc: 'action' },
+    ],
+  },
+  // autumn battle 2 (original): "Bonfire Stomp" - a heavy E-minor stomp, fiddle and horns over frame drum
+  aStomp: {
+    vol: 1.0, bpm: 128, beats: 4, root: 52,
+    themes: {
+      A: { bars: [[0, 'm'], [0, 'm'], [-4, 'M'], [-2, 'M'], [0, 'm'], [3, 'M'], [-2, 'M'], [7, 'M']],
+        mel: mel('7:4 12:4 10:2 12:2 7:4  15:4 14:4 12:8  8:4 12:4 15:4 12:4  14:12 r:4  7:4 12:4 15:4 19:4  19:4 15:4 10:8  14:4 17:4 14:4 10:4  11:12 r:4') },
+      B: { bars: [[-4, 'M'], [-2, 'M'], [3, 'M'], [0, 'm'], [-4, 'M'], [-2, 'M'], [7, 'M'], [7, 'M']],
+        mel: mel('15:4 20:4 24:4 20:4  22:6 19:2 17:8  19:4 22:4 27:4 22:4  24:12 r:4  20:4 24:4 27:4 24:4  26:6 22:2 17:8  23:4 26:4 30:4 26:4  23:16') },
+    },
+    form: [
+      { th: 'A', lead: [['violin', 12, 0.9]], acc: 'ostinato', bass: 'march', bassI: 'cello', pad: null, perc: 'taiko' },
+      { th: 'A', lead: [['horn', 12, 0.8], ['violin', 24, 0.4]], acc: 'ostinato', bass: 'march', pad: 'strings', perc: 'taiko' },
+      { th: 'B', lead: [['oboe', 12, 0.8]], acc: 'alberti', accI: 'pluck', bass: 'long', pad: 'choir', perc: 'timp' },
+      { th: 'A', lead: [['brass', 12, 0.85], ['violin', 24, 0.5]], acc: 'stabs', bass: 'eighths', pad: 'choir', perc: 'action' },
+    ],
+  },
+  // lunar new year menu (original): "Lantern Festival" - D-major pentatonic, flute over zither arpeggios
+  lMenu: {
+    vol: 1.4, bpm: 92, beats: 4, root: 62,
+    themes: {
+      A: { bars: [[0, 'M'], [7, 'M'], [9, 'm'], [4, 'm'], [5, 'M'], [0, 'M'], [2, 'm'], [7, 'M']],
+        mel: mel('9:4 7:2 4:2 7:8  2:4 4:2 7:2 14:8  12:4 9:4 7:2 9:2 12:4  16:12 r:4  21:4 19:2 16:2 14:4 12:4  14:4 16:2 19:2 16:8  14:2 12:2 9:4 7:4 9:4  7:12 r:4') },
+      B: { bars: [[9, 'm'], [7, 'M'], [5, 'M'], [4, 'm'], [9, 'm'], [7, 'M'], [2, 'm'], [0, 'M']],
+        mel: mel('21:4 24:4 21:2 19:2 16:4  19:8 14:8  21:4 19:4 16:4 14:4  16:12 r:4  24:4 26:4 28:2 26:2 24:4  26:8 19:8  21:2 19:2 16:4 14:4 9:4  12:16') },
+    },
+    form: [
+      { th: 'A', lead: [['flute', 12, 0.8]], acc: 'harp', accI: 'pluck', bass: 'long', pad: null, perc: 'light' },
+      { th: 'A', lead: [['pluck', 12, 0.8]], acc: 'harp', accI: 'pluck', bass: 'long', pad: 'strings', perc: 'light' },
+      { th: 'B', lead: [['strings', 12, 0.8]], acc: 'harp', accI: 'pluck', bass: 'long', pad: null, perc: 'timp' },
+      { th: 'A', lead: [['flute', 12, 0.75], ['glock', 24, 0.25]], acc: 'harp', accI: 'pluck', bass: 'long', pad: 'strings', perc: 'light' },
+    ],
+  },
+  // lunar new year battle 1 (original): "Dragon Dance" - A-minor pentatonic drive, flute and brass over big drums
+  lDragon: {
+    vol: 1.0, bpm: 146, beats: 4, root: 57,
+    themes: {
+      A: { bars: [[0, 'm'], [0, 'm'], [-2, 'M'], [-2, 'M'], [-4, 'M'], [-2, 'M'], [0, 'm'], [0, 'm']],
+        mel: mel('12:2 12:2 15:2 17:2 19:4 17:4  15:2 12:2 10:2 12:2 7:8  10:2 10:2 14:2 17:2 22:4 19:4  17:2 14:2 12:2 10:2 14:8  15:2 15:2 19:2 20:2 24:4 22:4  19:2 17:2 14:2 17:2 22:8  19:2 17:2 15:2 12:2 10:2 12:2 15:2 17:2  12:12 r:4') },
+      B: { bars: [[5, 'm'], [3, 'M'], [-2, 'M'], [0, 'm'], [5, 'm'], [3, 'M'], [7, 'M'], [7, 'M']],
+        mel: mel('24:4 22:4 20:4 17:4  19:4 22:4 27:8  26:4 22:4 17:4 14:4  15:12 r:4  17:2 20:2 24:2 20:2 29:4 24:4  27:4 22:4 19:8  23:4 26:4 23:4 19:4  19:8 23:8') },
+    },
+    form: [
+      { th: 'A', lead: [['flute', 12, 0.85]], acc: 'ostinato', bass: 'eighths', pad: null, perc: 'taiko' },
+      { th: 'A', lead: [['brass', 12, 0.8], ['pluck', 12, 0.4]], acc: 'ostinato', bass: 'eighths', pad: 'horns', perc: 'taiko' },
+      { th: 'B', lead: [['strings', 12, 0.85], ['flute', 24, 0.4]], acc: 'harp', accI: 'pluck', bass: 'march', pad: 'choir', perc: 'taiko' },
+      { th: 'A', lead: [['brass', 12, 0.85], ['flute', 24, 0.5]], acc: 'stabs', bass: 'eighths', pad: 'choir', perc: 'action' },
+    ],
+  },
+  // lunar new year battle 2 (original): "Firecracker" - a quick D-major pentatonic dance in 3, zither and flute
+  lFire: {
+    vol: 1.6, bpm: 160, beats: 3, root: 62,
+    themes: {
+      A: { bars: [[0, 'M'], [0, 'M'], [7, 'M'], [9, 'm'], [5, 'M'], [0, 'M'], [7, 'M'], [0, 'M']],
+        mel: mel('12:2 14:2 16:4 19:4  21:4 19:4 16:4  14:2 16:2 19:4 14:4  16:8 r:4  21:2 19:2 17:4 14:4  16:4 12:4 9:4  7:4 11:4 14:4  12:8 r:4') },
+      B: { bars: [[9, 'm'], [7, 'M'], [5, 'M'], [7, 'M'], [9, 'm'], [4, 'm'], [7, 'M'], [0, 'M']],
+        mel: mel('21:4 24:4 28:4  26:6 23:2 19:4  24:4 21:4 17:4  19:8 r:4  28:2 26:2 24:4 21:4  23:4 19:4 16:4  19:2 21:2 23:4 26:4  24:8 r:4') },
+    },
+    form: [
+      { th: 'A', lead: [['pluck', 12, 0.85]], acc: 'waltz', accI: 'pluck', bass: 'waltz', pad: null, perc: 'light' },
+      { th: 'A', lead: [['flute', 12, 0.8], ['pluck', 0, 0.4]], acc: 'waltz', accI: 'marimba', bass: 'waltz', pad: 'strings', perc: 'timp' },
+      { th: 'B', lead: [['strings', 12, 0.8]], acc: 'harp', accI: 'pluck', bass: 'waltz', pad: null, perc: 'timp' },
+      { th: 'A', lead: [['brass', 0, 0.8], ['flute', 12, 0.5]], acc: 'waltz', accI: 'pluck', bass: 'waltz', pad: 'choir', perc: 'timp' },
+    ],
+  },
+  // arcade menu (original): "Insert Coin" - a C-major chiptune, square leads over 16th arpeggios
+  cMenu: {
+    vol: 1.3, bpm: 112, beats: 4, root: 60,
+    themes: {
+      A: { bars: [[0, 'M'], [9, 'm'], [5, 'M'], [7, 'M'], [0, 'M'], [9, 'm'], [5, 'M'], [7, 'd7']],
+        mel: mel('12:2 16:2 19:2 24:2 19:2 16:2 12:4  21:2 24:2 28:2 24:2 21:4 16:4  17:2 21:2 24:2 29:2 24:4 21:4  19:4 23:4 26:8  12:2 16:2 19:2 24:2 28:4 24:4  21:2 24:2 28:2 33:2 28:4 24:4  29:2 28:2 26:2 24:2 21:4 17:4  19:12 r:4') },
+      B: { bars: [[5, 'M'], [7, 'M'], [4, 'm'], [9, 'm'], [2, 'm'], [7, 'M'], [0, 'M'], [0, 'M']],
+        mel: mel('17:4 21:4 24:4 21:4  19:4 23:4 26:8  28:4 23:4 19:4 16:4  21:12 r:4  26:2 24:2 21:2 17:2 14:8  19:2 23:2 26:2 31:2 26:8  24:2 28:2 31:2 36:2 31:4 28:4  24:16') },
+    },
+    form: [
+      { th: 'A', lead: [['chip', -12, 0.8]], acc: 'arp', accI: 'chip', bass: 'march', bassI: 'chipBass', pad: null, perc: 'none' },
+      { th: 'A', lead: [['chip', -12, 0.75], ['chip', 0, 0.3]], acc: 'arp', accI: 'chip', bass: 'march', bassI: 'chipBass', pad: null, perc: 'none' },
+      { th: 'B', lead: [['chip', -12, 0.8]], acc: 'arp', accI: 'chip', bass: 'long', bassI: 'chipBass', pad: null, perc: 'none' },
+      { th: 'A', lead: [['chip', -12, 0.8], ['glock', 0, 0.3]], acc: 'arp', accI: 'chip', bass: 'march', bassI: 'chipBass', pad: null, perc: 'none' },
+    ],
+  },
+  // arcade battle 1 (original): "Boss Stage" - a fast A-minor chiptune with octave-jumping square leads
+  cBoss: {
+    vol: 1.25, bpm: 160, beats: 4, root: 57,
+    themes: {
+      A: { bars: [[0, 'm'], [0, 'm'], [-4, 'M'], [-2, 'M'], [0, 'm'], [0, 'm'], [-4, 'M'], [7, 'M']],
+        mel: mel('12:2 12:2 24:2 12:2 22:2 12:2 19:2 17:2  15:4 17:2 19:2 15:4 12:4  8:2 8:2 20:2 8:2 19:2 8:2 15:2 12:2  14:4 15:2 17:2 14:4 10:4  12:2 12:2 24:2 12:2 22:2 12:2 19:2 22:2  24:4 22:2 19:2 15:4 19:4  20:2 19:2 17:2 15:2 12:4 15:4  14:4 11:4 7:8') },
+      B: { bars: [[5, 'm'], [3, 'M'], [-2, 'M'], [0, 'm'], [5, 'm'], [3, 'M'], [7, 'M'], [7, 'd7']],
+        mel: mel('17:4 20:4 24:4 29:4  27:4 22:4 19:8  22:4 26:4 29:4 26:4  24:12 r:4  29:2 27:2 24:2 20:2 17:4 20:4  22:2 19:2 15:2 19:2 22:8  23:4 26:4 31:4 26:4  23:8 19:8') },
+    },
+    form: [
+      { th: 'A', lead: [['chip', 0, 0.85]], acc: 'arp', accI: 'chip', bass: 'eighths', bassI: 'chipBass', pad: null, perc: 'none' },
+      { th: 'A', lead: [['chip', 0, 0.8], ['chip', -12, 0.4]], acc: 'arp', accI: 'chip', bass: 'eighths', bassI: 'chipBass', pad: null, perc: 'action' },
+      { th: 'B', lead: [['chip', 0, 0.8]], acc: 'arp', accI: 'chip', bass: 'eighths', bassI: 'chipBass', pad: null, perc: 'action' },
+      { th: 'A', lead: [['chip', 0, 0.85], ['chip', 12, 0.3]], acc: 'arp', accI: 'chip', bass: 'eighths', bassI: 'chipBass', pad: null, perc: 'action' },
+    ],
+  },
+  // arcade battle 2 (original): "Turbo Level" - a bright D-major racing chiptune
+  cTurbo: {
+    vol: 1.2, bpm: 150, beats: 4, root: 62,
+    themes: {
+      A: { bars: [[0, 'M'], [7, 'M'], [9, 'm'], [5, 'M'], [0, 'M'], [7, 'M'], [5, 'M'], [7, 'M']],
+        mel: mel('12:2 r:2 12:2 16:2 19:2 r:2 24:4  23:2 r:2 19:2 14:2 11:4 14:4  16:2 r:2 16:2 21:2 24:2 r:2 28:4  24:2 21:2 17:2 21:2 24:8  28:2 r:2 28:2 26:2 24:2 r:2 19:4  23:2 26:2 23:2 19:2 14:8  17:2 21:2 24:2 29:2 28:4 24:4  26:12 r:4') },
+      B: { bars: [[5, 'M'], [0, 'M'], [7, 'M'], [9, 'm'], [5, 'M'], [0, 'M'], [7, 'M'], [7, 'M']],
+        mel: mel('29:4 24:4 21:4 17:4  19:4 24:4 28:8  26:4 23:4 19:4 23:4  24:12 r:4  29:2 28:2 26:2 24:2 21:4 24:4  28:2 24:2 19:2 16:2 12:8  14:4 19:4 23:4 26:4  31:12 r:4') },
+    },
+    form: [
+      { th: 'A', lead: [['chip', -12, 0.85]], acc: 'arp', accI: 'chip', bass: 'eighths', bassI: 'chipBass', pad: null, perc: 'none' },
+      { th: 'A', lead: [['chip', -12, 0.8], ['chip', 0, 0.3]], acc: 'arp', accI: 'chip', bass: 'eighths', bassI: 'chipBass', pad: null, perc: 'action' },
+      { th: 'B', lead: [['chip', -12, 0.8]], acc: 'arp', accI: 'chip', bass: 'march', bassI: 'chipBass', pad: null, perc: 'light' },
+      { th: 'A', lead: [['chip', -12, 0.85], ['glock', 0, 0.3]], acc: 'arp', accI: 'chip', bass: 'eighths', bassI: 'chipBass', pad: null, perc: 'action' },
+    ],
+  },
 };
+
+// Music styles: each swaps the menu theme and the four arena tracks, and adds its own percussion
+// layer over every track (event tracks - lobby, match point, sudden death, podium - included).
+export const MUSIC_STYLES = {
+  original: { label: 'Original' },
+  christmas: { label: '🎄 Christmas', menu: 'xmas', moon: 'xmasGod', twin: 'xmasGod', ice: 'xmasDeck', asteroid: 'xmasDeck' },
+  halloween: { label: '🎃 Halloween', menu: 'spooky', moon: 'hRush', asteroid: 'hRush', ice: 'hReel', twin: 'hReel' },
+  easter: { label: '🐣 Easter', menu: 'eMenu', moon: 'eHop', asteroid: 'eHop', ice: 'eGarden', twin: 'eGarden' },
+  summer: { label: '☀️ Summer', menu: 'sMenu', moon: 'sSurf', ice: 'sSurf', twin: 'sTiki', asteroid: 'sTiki' },
+  autumn: { label: '🍂 Autumn', menu: 'aMenu', moon: 'aReel', twin: 'aReel', ice: 'aStomp', asteroid: 'aStomp' },
+  lunar: { label: '🏮 Lunar New Year', menu: 'lMenu', moon: 'lDragon', asteroid: 'lDragon', ice: 'lFire', twin: 'lFire' },
+  arcade: { label: '🕹️ Arcade', menu: 'cMenu', moon: 'cBoss', asteroid: 'cBoss', ice: 'cTurbo', twin: 'cTurbo' },
+};
+const NON_BATTLE = new Set(['menu', 'lobby', 'victory', 'defeat', ...Object.values(MUSIC_STYLES).map((x) => x.menu).filter(Boolean)]);
 
 export class Music {
   constructor(audio) { this.a = audio; this.track = null; this.intensity = 0; this.theme = 'original'; this.casual = true; }
   get I() { return this.a.I; }
 
   play(name, out) {
-    // seasonal music style: replaces the menu theme and layers seasonal percussion over every track
-    if (name === 'menu' && this.theme === 'christmas') name = 'xmas';
-    if (name === 'menu' && this.theme === 'halloween') name = 'spooky';
-    const seasonal = { christmas: { moon: 'xmasGod', twin: 'xmasGod', ice: 'xmasDeck', asteroid: 'xmasDeck' },
-      halloween: { moon: 'hRush', asteroid: 'hRush', ice: 'hReel', twin: 'hReel' } }[this.theme];
-    if (seasonal?.[name]) name = seasonal[name];
+    // music style: replaces the menu theme and arena tracks, and layers its percussion over every track
+    const style = MUSIC_STYLES[this.theme];
+    if (style?.[name] && name !== 'label') name = style[name];
     const sc = SCORE[name] || SCORE.moon;
     const spb = sc.beats * 4;
     // flatten the form into a timeline of sections
     let at = 0; const tl = [];
     for (const [idx, sec] of sc.form.entries()) { const th = sc.themes[sec.th]; const len = th.bars.length * spb; tl.push({ ...sec, theme: th, at, len, idx }); at += len; }
     const lv = this.a.ctx.createGain(); lv.gain.value = sc.vol || 1; lv.connect(out); // per-score levelling
-    const battle = !['menu', 'xmas', 'spooky', 'lobby', 'victory', 'defeat'].includes(name); // in-match tracks get the drum kit + driving bass
+    const battle = !NON_BATTLE.has(name); // in-match tracks get the drum kit + driving bass
     this.track = { name, sc, spb, tl, total: at, step: 0, next: this.a.ctx.currentTime + 0.15, out: lv, battle };
   }
   stop() { this.track = null; }
@@ -329,7 +580,7 @@ export class Music {
       const pat = [0, 0, 2, 0, 0, 2, 3, 2], tone = [root - 12, root - 12 + tri[1], root - 12 + tri[2], root];
       this.stac(tone[pat[st % 8]], t, st % 4 === 0 ? 0.8 : 0.5, out);
     } else if (acc === 'harp') { // flowing arpeggios, up and back down
-      if (st % 2 === 0) { const seq = [0, 1, 2, 3, 4, 5, 4, 3, 2, 1, 2, 3], ext = [...tri, ...tri.map((x) => x + 12), tri[0] + 24], i = seq[(st / 2) % seq.length]; I.harp(root + ext[Math.min(i, ext.length - 1)], t, 0.55, out); }
+      if (st % 2 === 0) { const seq = [0, 1, 2, 3, 4, 5, 4, 3, 2, 1, 2, 3], ext = [...tri, ...tri.map((x) => x + 12), tri[0] + 24], i = seq[(st / 2) % seq.length], n = root + ext[Math.min(i, ext.length - 1)]; if (sec.accI) this.note(sec.accI, n, t, s16 * 3, 0.5, out); else I.harp(n, t, 0.55, out); }
     } else if (acc === 'alberti') { // low-high-mid-high
       if (st % 2 === 0) { const a = [0, 2, 1, 2][(st / 2) % 4]; this.note(sec.accI || 'piano', root - 12 + tri[a] + (a ? 12 : 0), t, s16 * 2, 0.4, out); }
     } else if (acc === 'waltz') { // oom-pah-pah: chord on beats 2 and 3
@@ -339,6 +590,11 @@ export class Music {
       this.harpsi(n, t, st % 4 === 0 ? 0.75 : 0.55, out);
     } else if (acc === 'pizz') {
       if (st % 4 === 0) I.pizz(root + tri[(st / 4) % 3] + (st >= 8 ? 12 : 0), t, 0.7, out);
+    } else if (acc === 'skank') { // offbeat guitar chops (island / reggae feel)
+      if (st % 4 === 2) for (const n of chord(0)) this.note(sec.accI || 'pluck', n, t, s16 * 1.2, 0.3, out);
+    } else if (acc === 'arp') { // chiptune 16th-note arpeggio over two octaves
+      const ext = [...tri, ...tri.map((x) => x + 12)], seq = [0, 1, 2, 3, 4, 5, 4, 3];
+      this.note(sec.accI || 'chip', root + ext[seq[st % 8]] - (sec.accI === 'chip' || !sec.accI ? 12 : 0), t, s16 * 0.85, st % 4 === 0 ? 0.42 : 0.3, out);
     } else if (acc === 'stabs') { // syncopated brass hits
       if (st === 0 || st === 6 || st === 12) for (const n of chord(-12)) I.brass(n, t, s16 * 1.6, 0.6, out, { att: 0.02, rel: 0.1 });
     }
@@ -404,6 +660,34 @@ export class Music {
     if (this.theme === 'halloween') {
       if (st === 0 && bar % 2 === 0) I.toll(bn + 24, t, 0.55, out);
       if (st % 4 === 2) I.woodblock(t, 0.16, out, 1500 + (st % 8) * 60);
+    }
+    // easter: songbirds answering each other, a soft shaker between the beats
+    if (this.theme === 'easter') {
+      if (bar % 2 === 1 && st === 2) I.chirp(t, 0.7, out, 2700);
+      if (bar % 4 === 3 && st === spb - 6) I.chirp(t, 0.55, out, 3400);
+      if (st % 4 === 2) I.shaker(t, 0.38, out);
+    }
+    // summer: shaker 16ths, a son clave (4/4) and conga slaps
+    if (this.theme === 'summer') {
+      I.shaker(t, st % 4 === 0 ? 0.5 : 0.26, out);
+      if (beat4 && (bar % 2 === 0 ? [0, 6, 12] : [4, 8]).includes(st)) I.woodblock(t, 0.3, out, 2400);
+      if (st % 8 === 6) I.tom(t, 0.2, out, 330); else if (st % 8 === 7) I.tom(t, 0.14, out, 260);
+    }
+    // autumn: a bodhran frame drum and a tambourine on the backbeat
+    if (this.theme === 'autumn') {
+      if (st % 4 === 0) I.tom(t, 0.3, out, 92); else if (st % 4 === 3) I.tom(t, 0.13, out, 110);
+      if (beat4 ? (st === 4 || st === 12) : (st === 4 || st === 8)) I.sleigh(t, 0.32, out);
+    }
+    // lunar new year: a gong at every new section, small cymbals, temple blocks
+    if (this.theme === 'lunar') {
+      if (firstStep) I.gong(t, 0.5, out);
+      if (st === 0 && bar % 2 === 1) I.cymbal(t, 0.22, out, 0.45);
+      if (st % 4 === 0) I.woodblock(t, 0.22, out, st % 8 === 0 ? 880 : 1320);
+    }
+    // arcade: chiptune noise hats, a noise snare on the backbeat
+    if (this.theme === 'arcade') {
+      if (st % 2 === 0) I.chipNoise(t, st % 4 === 0 ? 0.4 : 0.25, out);
+      if (beat4 ? (st === 4 || st === 12) : st === 8) I.chipNoise(t, 0.55, out, true);
     }
     // section transitions: timpani roll into a cymbal crash
     if (p !== 'none' && lastBar && st === spb / 2) I.timpRoll(bn + 12, t, s16 * (spb / 2), 0.55, out);
@@ -486,6 +770,11 @@ export class Music {
       case 'choir': return I.choir(n, t, dur * 0.95, v, out, { att: 0.12, rel: 0.4 });
       case 'cello': return this.cello(n, t, dur, v, out);
       case 'contrabass': return this.contrabass(n, t, dur, v, out);
+      case 'marimba': return I.marimba(n, t, v, out);
+      case 'steel': return I.steel(n, t, v, out);
+      case 'pluck': return I.pluck(n, t, v, out, dur);
+      case 'chip': return I.chip(n, t, dur * 0.9, v, out);
+      case 'chipBass': return I.chipBass(n, t, dur * 0.9, v, out);
     }
   }
 

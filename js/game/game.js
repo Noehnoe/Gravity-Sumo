@@ -8,6 +8,7 @@ import { settings, saveSettings, clientId } from '../core/settings.js';
 import { FIGHTERS } from '../data/fighters.js';
 import { ARENAS } from '../data/arenas.js';
 import { clamp } from '../core/util.js';
+import { MUSIC_STYLES } from '../audio/music.js';
 import * as THREE from 'three';
 const _aimV = new THREE.Vector3();
 
@@ -41,7 +42,12 @@ export class Game {
     this.view.cam.shakeOn = settings.shake;
     this.audio?.setVolumes(settings.master, settings.music, settings.sfx);
     this.qualityLock = settings.quality !== 'auto';
-    const mt = ['original', 'christmas', 'halloween'].includes(settings.musicTheme) ? settings.musicTheme : 'original';
+    // music style; "random" picks a style each time the music moves to a new scene (see playMusic)
+    const pref = settings.musicTheme === 'random' || MUSIC_STYLES[settings.musicTheme] ? settings.musicTheme : 'original';
+    if (pref === 'random' && (!this.randomStyle || this.musicPref !== 'random')) this.randomStyle = this.pickStyle(this.audio?.theme);
+    if (pref === 'random' && this.musicPref !== 'random' && this.musicPref !== undefined) this.announceStyle();
+    this.musicPref = pref;
+    const mt = pref === 'random' ? this.randomStyle : pref;
     if (this.audio) { // casual / hype: switches live with a build-up and a drop on the next bar
       const cas = settings.casualMusic !== false;
       if (this.audio.casual !== cas) { this.audio.casual = cas; if (this.audio.score?.track) this.audio.score.switchStyle(cas); else if (this.audio.score) this.audio.score.casual = cas; }
@@ -52,6 +58,23 @@ export class Game {
     }
   }
 
+  pickStyle(not) {
+    const ids = Object.keys(MUSIC_STYLES).filter((k) => k !== not);
+    return ids[Math.floor(Math.random() * ids.length)];
+  }
+  announceStyle() { const l = MUSIC_STYLES[this.randomStyle]?.label; if (l) this.emit('toast', `🎲 Music: ${l}`); }
+  // Start a scene's music. With the Random style a new style is rolled whenever the scene changes
+  // (title, lobby, a new match); inside a match every track keeps that match's style.
+  playMusic(name) {
+    const A = this.audio; if (!A) return;
+    if (settings.musicTheme === 'random' && A.track?.name !== name) {
+      this.randomStyle = this.pickStyle(this.randomStyle);
+      A.theme = this.randomStyle; if (A.score) A.score.theme = this.randomStyle;
+      if (A.track) this.announceStyle(); // not on the very first track, before the player has clicked anything
+    }
+    A.music(name);
+  }
+
   // ------------------------------------------------------------------ flow
   enterMenu() {
     this.mode = 'menu';
@@ -59,7 +82,7 @@ export class Game {
     this.view.clearMatchObjects();
     this.view.setRoster(FIGHTERS.slice(0, 4).map((f, i) => ({ slot: i, fighter: f.id, name: f.name })), -1);
     this.menuT = 0;
-    this.audio?.music('menu');
+    this.playMusic('menu');
     this.emit('mode', 'menu');
   }
 
@@ -73,7 +96,7 @@ export class Game {
     s.lobby.rounds = settings.rounds;
     this.attach(s);
     this.mode = 'lobby';
-    this.emit('mode', 'lobby'); this.audio?.music('lobby');
+    this.emit('mode', 'lobby'); this.playMusic('lobby');
     this.previewLobby(s.lobby); // lobby events fired before attach() — show the real line-up now
     return s;
   }
@@ -83,7 +106,7 @@ export class Game {
     const s = new HostSession({ name: settings.name, fighter, botLevel: settings.botLevel });
     s.lobby.rounds = settings.rounds; s.lobby.arena = settings.lastArena || 'moon';
     this.attach(s);
-    this.mode = 'lobby'; this.emit('mode', 'lobby'); this.audio?.music('lobby');
+    this.mode = 'lobby'; this.emit('mode', 'lobby'); this.playMusic('lobby');
     this.previewLobby(s.lobby);
     return s;
   }
@@ -98,9 +121,9 @@ export class Game {
 
   attach(s) {
     this.session = s;
-    s.on('lobby', (l) => { if (this.mode === 'joining') { this.mode = 'lobby'; this.emit('mode', 'lobby'); this.audio?.music('lobby'); } this.emit('lobby', l); this.previewLobby(l); });
+    s.on('lobby', (l) => { if (this.mode === 'joining') { this.mode = 'lobby'; this.emit('mode', 'lobby'); this.playMusic('lobby'); } this.emit('lobby', l); this.previewLobby(l); });
     s.on('start', (cfg, slot) => this.startMatch(cfg, slot));
-    s.on('end', () => { this.mode = 'lobby'; this.view.cam.mode = 'menu'; this.emit('mode', 'lobby'); this.audio?.music('lobby'); this.previewLobby(s.lobby); });
+    s.on('end', () => { this.mode = 'lobby'; this.view.cam.mode = 'menu'; this.emit('mode', 'lobby'); this.playMusic('lobby'); this.previewLobby(s.lobby); });
     s.on('error', (msg) => { this.emit('error', msg); });
     s.on('status', (st) => this.emit('status', st));
     s.on('toast', (t) => this.emit('toast', t));
@@ -130,7 +153,7 @@ export class Game {
     this.input.enabled = true;
     settings.lastArena = this.session?.lobby?.arena || cfg.arena; saveSettings();
     this.arenaTrack = cfg.arena; this.matchCfg = cfg;
-    this.audio?.music(cfg.arena);
+    this.playMusic(cfg.arena);
     this.emit('match', cfg, slot);
   }
 

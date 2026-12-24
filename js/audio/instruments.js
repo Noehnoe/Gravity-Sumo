@@ -102,6 +102,43 @@ export class Instruments {
     this.osc('sine', f, t, this.strike(g, t, 0.002, v * 0.26, 0.38), g);
     this.osc('sine', f * 4, t, this.strike(g2, t, 0.001, v * 0.08, 0.05), g2);
   }
+  // steel pan: bright, slightly inharmonic metallic strike with a soft "boing" bloom
+  steel(n, t, v, dest) {
+    const f = midi(n);
+    [[1, 1, 0.9], [2, 0.5, 0.45], [3.01, 0.22, 0.25], [4.2, 0.1, 0.12]].forEach(([m, a, d]) => {
+      const g = this.gain(dest, 0); const o = this.osc('sine', f * m, t, this.strike(g, t, 0.004, v * 0.2 * a, d), g);
+      o.frequency.setValueAtTime(f * m * 1.012, t); o.frequency.exponentialRampToValueAtTime(f * m, t + 0.05);
+    });
+  }
+  // plucked string (nylon guitar / zither): bright attack that darkens quickly
+  pluck(n, t, v, dest, dur = 0.8) {
+    const f = midi(n), lp = this.filt('lowpass', Math.min(9000, f * 9), dest, 0.9), g = this.gain(lp, 0);
+    lp.frequency.exponentialRampToValueAtTime(Math.max(300, f * 1.5), t + Math.min(0.9, dur));
+    const end = this.strike(g, t, 0.002, v * 0.17, Math.max(0.35, Math.min(1.4, dur * 1.2)));
+    this.osc('sawtooth', f, t, end, g); this.osc('triangle', f * 2, t, end, g, 4);
+    this.noise(t, 0.012, dest, 'bandpass', f * 4, 2, v * 0.06);
+  }
+  // chiptune square lead (25% pulse feel from two detuned squares), light vibrato
+  chip(n, t, dur, v, dest) {
+    const f = midi(n), lp = this.filt('lowpass', 5200, dest, 0.5), g = this.gain(lp, 0);
+    const end = this.hold(g, t, 0.004, v * 0.065, Math.max(0.03, dur - 0.02), 0.03);
+    const a = this.osc('square', f, t, end, g), b = this.osc('square', f * 2, t, end, this.gain(g, 0.25));
+    if (dur > 0.22) this.vibrato([a, b], t, end, 6, 14, 0.12);
+  }
+  chipBass(n, t, dur, v, dest) {
+    const f = midi(n), g = this.gain(dest, 0);
+    this.osc('triangle', f, t, this.hold(g, t, 0.003, v * 0.36, Math.max(0.04, dur - 0.02), 0.02), g);
+  }
+  chipNoise(t, v, dest, long = false) { this.noise(t, long ? 0.16 : 0.035, dest, 'highpass', long ? 2500 : 6000, 0.5, v * 0.22); }
+  // little songbird: two quick upward chirps
+  chirp(t, v, dest, f = 2800) {
+    for (const [dt, a, b] of [[0, f, f * 1.45], [0.085, f * 1.1, f * 1.6]]) {
+      const g = this.gain(dest, 0), o = this.osc('sine', a, t + dt, this.strike(g, t + dt, 0.006, v * 0.05, 0.06), g);
+      o.frequency.exponentialRampToValueAtTime(b, t + dt + 0.05);
+    }
+  }
+  shaker(t, v, dest) { this.noise(t, 0.05, dest, 'highpass', 6500, 0.7, v * 0.12, 0.012); }
+
   woodblock(t, v, dest, f = 1100) {
     const bp = this.filt('bandpass', f, dest, 8), g = this.gain(bp, 0);
     this.osc('sine', f, t, this.strike(g, t, 0.001, v * 0.9, 0.06), g);
