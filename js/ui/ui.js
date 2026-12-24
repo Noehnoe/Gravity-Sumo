@@ -108,7 +108,7 @@ export class UI {
     for (const el of this.root.querySelectorAll('.scr')) el.classList.toggle('on', el.dataset.scr === name);
     this.touch.show(name === 'hud' && isTouchDevice());
     document.body.dataset.screen = name;
-    if (name !== 'hud') this.clearTags();
+    if (name !== 'hud') { this.clearTags(); $(this.root, '[data-scr="hud"] .results')?.classList.remove('on'); } // leaving the match: close the results card
   }
   toast(text, color) {
     const t = document.createElement('div'); t.className = 'toast'; t.textContent = text;

@@ -228,6 +228,7 @@ svg { width: 1em; height: 1em; display: block; }
 .stall div { padding: 14px 22px; border-radius: 14px; background: rgba(8, 4, 24, .8); font-weight: 700; font-size: 18px; letter-spacing: .08em; }
 .results { position: absolute; inset: 0; display: grid; place-items: center end; padding: 16px max(28px, 4vw); opacity: 0; visibility: hidden; transition: opacity .6s; background: linear-gradient(90deg, transparent 45%, rgba(5, 1, 15, .55)); pointer-events: none !important; }
 .results.on { opacity: 1; visibility: visible; pointer-events: auto !important; }
+.scr:not(.on) .results, .scr:not(.on) .stall { visibility: hidden; pointer-events: none !important; } /* never block clicks once the match screen is gone */
 .res-card { width: min(440px, 94vw); max-height: 94vh; overflow-y: auto; padding: 24px 24px 18px; text-align: center; border-radius: 26px; background: linear-gradient(160deg, rgba(40, 22, 86, .78), rgba(12, 6, 32, .88)); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); box-shadow: 0 0 60px color-mix(in srgb, var(--c) 35%, transparent), 0 30px 80px rgba(0, 0, 0, .6); backdrop-filter: blur(14px); }
 .results.on .res-card { animation: cardin .7s cubic-bezier(.2, 1.3, .4, 1); }
 @keyframes cardin { from { transform: translateY(30px) scale(.9); opacity: 0; } }
