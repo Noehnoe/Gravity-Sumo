@@ -27,7 +27,7 @@ export class HostSession extends Emitter {
     super();
     this.isHost = true; this.offline = offline; this.localSlot = 0;
     this.lobby = {
-      code: null, arena: 'moon', rounds: 5, randomArena: false,
+      code: null, arena: 'moon', rounds: 5, randomArena: false, public: false, live: false,
       slots: [{ kind: 'human', name: cleanName(name, 'HOST'), fighter: fighter || 'orbit', ready: true, cid: 'host' }, emptySlot(), emptySlot(), emptySlot()],
     };
     this.peerSlot = new Map(); // peerId -> slot
@@ -42,7 +42,9 @@ export class HostSession extends Emitter {
 
   openNet() {
     this.net = ARENA ? new IUHost() : new NetHost();
-    this.net.on('open', (code) => { this.lobby.code = code; this.emit('status', 'ready'); this.changed(); })
+    this.net.on('open', (code, pub) => { this.lobby.code = code; this.lobby.live = true; if (ARENA) this.lobby.public = !!pub; this.emit('status', 'ready'); this.changed(); })
+      .on('pubTaken', () => { this.lobby.public = false; this.changed(); })
+      .on('pubFull', () => { this.lobby.public = false; this.changed(); })
       .on('error', (msg) => this.emit('error', msg))
       // matchmaking hiccups are a notice, not an error: only worth showing while people may be joining
       .on('warn', (msg) => { if (msg && this.state === 'lobby' && msg !== this.lastWarn) this.emit('toast', msg); this.lastWarn = msg; })
@@ -125,6 +127,22 @@ export class HostSession extends Emitter {
   setMine(patch) { Object.assign(this.lobby.slots[0], patch); this.changed(); }
   setFighter(f) { this.setMine({ fighter: f }); }
   setArena(a) { this.lobby.arena = a; this.changed(); }
+  // Public game: shows up in "Search for games". Wi-Fi/web: a public slot on the matchmaking server,
+  // the code still works. IU Arena: the lobby moves into IU's public pool (only before anyone joins).
+  setPublic(on) {
+    if (this.offline || !this.net) return false;
+    on = !!on;
+    if (ARENA) {
+      if (!this.net.setPublic(on)) return false;
+      this.lobby.public = on; this.lobby.live = false; this.lobby.code = null;
+    } else { this.net.setPublic(on, () => this.publicInfo()); this.lobby.public = on; }
+    this.changed(); return true;
+  }
+  publicInfo() {
+    const l = this.lobby, h = l.slots[0];
+    return { v: PROTO, code: l.code, host: h.name, fighter: h.fighter, players: l.slots.filter((s) => s.kind !== 'empty').length,
+      arena: l.randomArena ? 'random' : l.arena, state: this.state === 'lobby' ? 'lobby' : 'match' };
+  }
   setRounds(n) { this.lobby.rounds = n; this.changed(); }
   setRandomArena(v) { this.lobby.randomArena = v; this.changed(); }
   addBot(slot, level = this.botLevel) {
@@ -231,9 +249,9 @@ export class HostSession extends Emitter {
 
 // ------------------------------------------------------------------ CLIENT
 export class ClientSession extends Emitter {
-  constructor({ code, name, fighter, cid }) {
+  constructor({ code, name, fighter, cid, pub = false }) {
     super();
-    this.isHost = false; this.code = normalizeCode(code);
+    this.isHost = false; this.code = pub ? '' : normalizeCode(code); this.pub = pub;
     this.name = name; this.fighter = fighter; this.cid = cid;
     this.localSlot = -1; this.lobby = null; this.sync = null; this.state = 'connecting';
     this.acc = 0; this.rtt = 0;
@@ -243,7 +261,7 @@ export class ClientSession extends Emitter {
       .on('close', () => { if (!this.closed) { this.emit('error', this.byeReason || 'Lost connection to the host.'); } })
       .on('error', (msg) => this.emit('error', msg));
     this.emit('status', 'connecting');
-    this.net.connect(this.code);
+    if (pub) this.net.connectPublic(); else this.net.connect(this.code);
     this.lastHeard = performance.now();
     this.pingTimer = setInterval(() => {
       this.net.send({ t: 'ping', c: performance.now() });

@@ -269,6 +269,36 @@ await step('SIMULATED IU room: host + guest, input reaches host, disconnect', as
     return `code ${code.length} digits, names ${names}, guest moved ${(x1 - x0).toFixed(1)}, bot took over after leave`;
   } finally { await ctx.close(); }
 });
+await step('SIMULATED IU public games: Search finds nobody, then joins a public lobby', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  try {
+    const mk = async (player) => {
+      const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+      await p.addInitScript((pl) => { globalThis.__IUSIM = { player: pl }; }, player); await p.addInitScript(sim);
+      await p.goto(arena.url + '/index.html'); await p.waitForFunction(() => window.__gs?.ui); p.errs = errs; return p;
+    };
+    const lone = await mk('erin');
+    await lone.click('[data-act="search"]');
+    await lone.waitForFunction(() => /No public games/.test(document.querySelector('.search-status')?.textContent || ''), null, { timeout: 10000 });
+    await lone.click('[data-scr="search"] .btn-back'); await lone.waitForTimeout(200);
+    const host = await mk('alice'), guest = await mk('bob');
+    await host.click('[data-act="host"]');
+    await host.waitForFunction(() => window.__gs.game.session?.lobby?.code?.length === 12, null, { timeout: 10000 });
+    await host.click('[data-l="public"]');
+    await host.waitForFunction(() => { const l = window.__gs.game.session.lobby; return l.public && l.live; }, null, { timeout: 10000 });
+    const header = await host.evaluate(() => document.querySelector('[data-scr="lobby"] .room-label')?.textContent);
+    await guest.click('[data-act="search"]');
+    await host.waitForFunction(() => window.__gs.game.session.lobby.slots.filter((s) => s.kind === 'human').length === 2, null, { timeout: 15000 });
+    await guest.waitForFunction(() => window.__gs.game.mode === 'lobby' && window.__gs.ui.screen === 'lobby', null, { timeout: 10000 });
+    await host.waitForTimeout(300);
+    const locked = await host.evaluate(() => document.querySelector('[data-l="public"]')?.disabled);
+    await host.screenshot({ path: path.join(shots, 'sim-public-host-lobby.png') });
+    if (header !== 'PUBLIC GAME') throw Error('host header: ' + header);
+    if (!locked) throw Error('public switch should lock once someone joined');
+    for (const p of [lone, host, guest]) if (p.errs.length) throw Error(p.errs[0]);
+    return 'nobody hosting -> "No public games"; alice goes public, bob taps Search and lands in her lobby; switch locks';
+  } finally { await ctx.close(); }
+});
 await step('SIMULATED IU storage: settings are per player', async () => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   try {

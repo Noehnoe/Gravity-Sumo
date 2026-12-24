@@ -3,9 +3,10 @@ import * as THREE from 'three';
 import { FIGHTERS, FIGHTER_INDEX, SLOT_COLORS } from '../data/fighters.js';
 import { ARENAS, ARENA_INDEX } from '../data/arenas.js';
 import { settings, saveSettings, randomName } from '../core/settings.js';
-import { normalizeCode as lanCode } from '../net/peer.js';
+import { normalizeCode as lanCode, searchPublic } from '../net/peer.js';
 import { normalizeIUCode, onlineAvailable } from '../net/iuNet.js';
 import { ARENA } from '../core/env.js';
+import { PROTO as PROTO_V } from '../net/protocol.js';
 import { NAMES_LOCKED, isPresetName } from '../core/settings.js';
 // IU Arena rooms use IU's 12-digit room codes; the LAN version uses 4 letters
 const normalizeCode = ARENA ? normalizeIUCode : lanCode;
@@ -21,6 +22,11 @@ const $ = (root, sel) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fdef = (id) => FIGHTERS[FIGHTER_INDEX[id] ?? 0];
 const slotCss = (slot) => cssHex(SLOT_COLORS[slot] ?? 0xffffff);
+// host's Public switch. IU Arena: only before anyone else has joined (it opens a new IU room)
+const pubChip = (l) => {
+  const locked = ARENA && l.slots.some((p, i) => i > 0 && p.kind === 'human');
+  return `<button class="chip pub-chip${l.public ? ' on' : ''}" data-l="public" aria-pressed="${l.public}" ${locked ? 'disabled' : ''}>🌐<span>${l.public ? 'Public' : 'Private'}</span></button>`;
+};
 const PU_INFO = {
   heavy: ['HEAVY', 'Triple mass for 6s. Immovable.', '#ffa040'],
   blink: ['BLINK', 'Your next dash teleports you.', '#c070ff'],
@@ -78,7 +84,7 @@ export class UI {
     this.tags = new Map();
     this.screen = null; this.lobby = null; this.lastHud = null;
     this.koFeed = $(this.root, '.ko-feed'); this.toasts = $(this.root, '.toasts');
-    this.bindTitle(); this.bindJoin(); this.bindLobby(); this.bindHud(); this.bindModals();
+    this.bindTitle(); this.bindJoin(); this.bindSearch(); this.bindLobby(); this.bindHud(); this.bindModals();
     // Ctrl aim mode: toast + ability-card row + crosshair cursor
     game.input.onAim((on) => {
       document.body.classList.toggle('aiming', on);
@@ -118,9 +124,10 @@ export class UI {
   go(action) {
     this.sfx('click');
     this.game.audio?.unlock();
-    if ((action === 'host' || action === 'join') && ARENA && !onlineAvailable()) { this.toast('Online play opens once Gravity Sumo is published on IU Arena. Try PRACTICE!'); return; }
+    if ((action === 'host' || action === 'join' || action === 'search') && ARENA && !onlineAvailable()) { this.toast('Online play opens once Gravity Sumo is published on IU Arena. Try PRACTICE!'); return; }
     if (action === 'host') { this.game.host(settings.fighter); this.show('lobby'); this.renderLobbyWaiting('Opening room…'); }
     else if (action === 'join') { this.show('join'); setTimeout(() => $(this.root, '.code-input').focus(), 60); }
+    else if (action === 'search') { this.show('search'); this.runSearch(); }
     else if (action === 'practice') { this.game.practice(settings.fighter); this.show('lobby'); }
     else if (action === 'help') this.openModal('help');
     else if (action === 'settings') this.openSettings();
@@ -176,6 +183,46 @@ export class UI {
     this.game.join(code, settings.fighter);
   }
 
+  // ------------------------------------------------------------------ search for public games
+  bindSearch() {
+    const S = $(this.root, '[data-scr="search"]');
+    $(S, '.btn-back').addEventListener('click', () => this.leaveToTitle());
+    $(S, '.btn-refresh').addEventListener('click', () => { this.sfx('click'); this.runSearch(); });
+    $(S, '.games').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-code]'); if (!b || b.disabled) return;
+      this.sfx('click'); this.prefillJoin(b.dataset.code); this.doJoin();
+    });
+  }
+  searchStatus(msg, cls = '') { const st = $(this.root, '.search-status'); st.textContent = msg; st.className = 'join-status search-status ' + cls; }
+  runSearch() {
+    const S = $(this.root, '[data-scr="search"]'), list = $(S, '.games'), btn = $(S, '.btn-refresh');
+    if (this.searching) return;
+    this.searching = true; btn.disabled = true; list.innerHTML = '';
+    if (ARENA) { // IU rooms can't be listed: join the public pool, IU puts us in a lobby with space
+      this.searchStatus('Looking for an open public game…', 'busy');
+      this.joining = true; this.game.audio?.unlock(); this.game.joinPublic(settings.fighter);
+      return;
+    }
+    this.searchStatus('Searching for public games…', 'busy');
+    const n = (this.searchN = (this.searchN || 0) + 1);
+    searchPublic().then((games) => {
+      if (n !== this.searchN || this.screen !== 'search') return;
+      games.sort((a, b) => (a.state === 'lobby') - (b.state === 'lobby') || a.players - b.players).reverse();
+      list.innerHTML = games.map((g) => {
+        const f = FIGHTERS.find((x) => x.id === g.fighter), a = ARENAS.find((x) => x.id === g.arena);
+        const full = g.players >= g.max, playing = g.state === 'match', old = g.v !== undefined && g.v !== PROTO_V;
+        const why = old ? 'UPDATE' : playing ? 'PLAYING' : full ? 'FULL' : 'JOIN';
+        return `<div class="game-row" style="--c:${f ? cssHex(f.color) : '#fff'}">
+          <div class="gr-por">${f ? portraitSlot(f.id) : '<i class="dot"></i>'}</div>
+          <div class="gr-txt"><b>${esc(g.host)}'s game</b><small>${a ? a.name : g.arena === 'random' ? 'Random arena' : 'Arena'} · ${g.players}/${g.max} players · ${playing ? 'match running' : 'in lobby'}</small></div>
+          <button class="btn primary gr-join" data-code="${g.code}" ${why === 'JOIN' ? '' : 'disabled'}><span>${why}</span></button></div>`;
+      }).join('');
+      paintPortraits(list);
+      this.searchStatus(games.length ? `${games.length} public game${games.length > 1 ? 's' : ''} found` : 'No public games right now. Host one and tap Public, or search again.');
+    }).catch((err) => { if (n === this.searchN) this.searchStatus(err?.message || 'Search failed. Try again.', 'err'); })
+      .finally(() => { if (n === this.searchN) { this.searching = false; btn.disabled = false; } });
+  }
+
   // ------------------------------------------------------------------ lobby
   bindLobby() {
     const L = $(this.root, '[data-scr="lobby"]');
@@ -196,6 +243,7 @@ export class UI {
       else if (a === 'random') s.setRandomArena(!s.lobby.randomArena);
       else if (a === 'rounds') { s.setRounds(+b.dataset.n); settings.rounds = +b.dataset.n; saveSettings(); }
       else if (a === 'share') this.share();
+      else if (a === 'public') { if (!s.setPublic(!s.lobby.public)) this.toast(ARENA ? 'Make the game public before anyone joins. Leave and host again to change it.' : 'Could not change that right now.'); else this.toast(s.lobby.public ? (ARENA ? 'Public: anyone who taps SEARCH FOR GAMES can join' : 'Public: your game shows up in Search for games') : 'Private: only people with the code can join'); }
       else if (a === 'help') this.openModal('help');
     });
     // swipe on the 3D area to change fighter (phones)
@@ -235,10 +283,13 @@ export class UI {
     L.classList.toggle('is-host', host); L.classList.toggle('is-offline', !!offline);
     // room header
     if (offline) $(L, '.room').innerHTML = `<div class="room-label">PRACTICE</div><div class="room-title">YOU VS BOTS</div><div class="room-hint">Add or remove bots below · pick their difficulty</div>`;
-    else if (!l.code) this.renderLobbyWaiting('Opening room…');
+    else if (!l.code && !l.live) this.renderLobbyWaiting(l.public ? 'Opening a public game…' : 'Opening room…');
+    else if (ARENA && l.public) $(L, '.room').innerHTML = `<div class="room-label">PUBLIC GAME</div><div class="room-title">OPEN TO EVERYONE</div>
+      <div class="room-hint">${host ? 'Players who tap <b>SEARCH FOR GAMES</b> on IU Arena join this lobby' : 'Connected to a public game — pick your fighter and ready up'}</div>
+      ${host ? pubChip(l) : ''}`;
     else $(L, '.room').innerHTML = `<div class="room-label">ROOM CODE</div><div class="room-code${ARENA ? ' long' : ''}">${[...l.code].map((c, i) => `<span${ARENA && i % 4 === 3 && i < l.code.length - 1 ? ' class="gap"' : ''}>${c}</span>`).join('')}</div>
       <div class="room-hint">${host ? (ARENA ? 'Friends open Gravity Sumo on IU Arena, tap <b>JOIN</b> and enter this code' : 'Friends on the same Wi-Fi open Gravity Sumo, tap <b>JOIN</b> and enter this code') : 'Connected to room — pick your fighter and ready up'}</div>
-      ${host ? `<button class="chip" data-l="share">${ICONS.share}<span>${ARENA ? 'Copy room code' : 'Copy invite link'}</span></button>` : ''}`;
+      ${host ? `<div class="room-chips"><button class="chip" data-l="share">${ICONS.share}<span>${ARENA ? 'Copy room code' : 'Copy invite link'}</span></button>${pubChip(l)}</div>` : (l.public ? '<div class="room-hint">🌐 Public game</div>' : '')}`;
     // players
     const cards = l.slots.map((p, i) => {
       const c = slotCss(i), me = i === s.localSlot;
@@ -624,7 +675,7 @@ export class UI {
   bindGame() {
     const g = this.game;
     g.on('mode', (m) => {
-      if (m === 'lobby') { this.joining = false; this.show('lobby'); if (g.session?.lobby) this.renderLobby(g.session.lobby); }
+      if (m === 'lobby') { this.joining = false; this.searching = false; $(this.root, '[data-scr="search"] .btn-refresh').disabled = false; this.show('lobby'); if (g.session?.lobby) this.renderLobby(g.session.lobby); }
       if (m === 'menu') this.show('title');
     });
     g.on('lobby', (l) => { if (this.screen === 'lobby') this.renderLobby(l); });
@@ -632,7 +683,8 @@ export class UI {
     g.on('hud', (v) => { if (this.screen === 'hud') this.hud(v); });
     g.on('error', (msg) => {
       this.joining = false;
-      if (this.screen === 'join') { const st = $(this.root, '.join-status'); st.textContent = msg; st.className = 'join-status err'; this.sfx('error'); g.closeSession(); }
+      if (this.screen === 'search') { this.searching = false; $(this.root, '[data-scr="search"] .btn-refresh').disabled = false; this.searchStatus(msg, 'err'); this.sfx('error'); g.closeSession(); }
+      else if (this.screen === 'join') { const st = $(this.root, '.join-status'); st.textContent = msg; st.className = 'join-status err'; this.sfx('error'); g.closeSession(); }
       else { this.error(msg); g.leave(); this.show('title'); }
     });
     g.on('toast', (t) => this.toast(t));
@@ -651,6 +703,7 @@ const TEMPLATE = /* html */`
     <nav class="menu">
       <button class="mbtn primary" data-act="host"><b>HOST GAME</b><small>Create a room · friends join with a code</small></button>
       <button class="mbtn" data-act="join"><b>JOIN GAME</b><small>Enter the host's room code</small></button>
+      <button class="mbtn" data-act="search"><b>SEARCH FOR GAMES</b><small>Find a public game to join</small></button>
       <button class="mbtn" data-act="practice" data-iu-start><b>PRACTICE</b><small>You vs bot fighters</small></button>
     </nav>
     <div class="menu-row"><button class="chip" data-act="help">${ICONS.help}<span>How to play</span></button><button class="chip" data-act="settings">${ICONS.gear}<span>Settings</span></button></div>
@@ -670,6 +723,18 @@ const TEMPLATE = /* html */`
     <button class="btn big primary btn-join" disabled><span>JOIN</span></button>
     <div class="join-status"></div>
     <div class="join-tip">${ARENA ? 'Everyone plays from <b>IU Arena</b> on their own device.' : 'Both devices must be on the <b>same Wi-Fi</b>.'}</div>
+  </div>
+</section>
+
+<section class="scr scr-join scr-search" data-scr="search">
+  <button class="btn-back icon-btn" aria-label="Back">${ICONS.back}</button>
+  <div class="panel join-panel search-panel">
+    <h2>PUBLIC GAMES</h2>
+    <p>${ARENA ? 'Jump into a public game that is waiting for players.' : 'Games their hosts made public show up here.'}</p>
+    <div class="games"></div>
+    <div class="join-status search-status"></div>
+    <button class="btn big primary btn-refresh"><span>${ARENA ? 'FIND A GAME' : 'SEARCH AGAIN'}</span></button>
+    <div class="join-tip">Hosts make a game public with the <b>🌐 Private / Public</b> switch in their lobby.</div>
   </div>
 </section>
 

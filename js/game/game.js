@@ -122,9 +122,12 @@ export class Game {
     return s;
   }
 
-  join(code, fighter) {
+  // IU Arena "Search for games": join an open public lobby through IU's matchmaking pool
+  joinPublic(fighter) { return this.join('', fighter, true); }
+
+  join(code, fighter, pub = false) {
     this.closeSession();
-    const s = new ClientSession({ code, name: settings.name, fighter, cid: clientId() });
+    const s = new ClientSession({ code, name: settings.name, fighter, cid: clientId(), pub });
     this.attach(s);
     this.mode = 'joining'; this.emit('mode', 'joining');
     return s;

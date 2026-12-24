@@ -3,7 +3,12 @@
 import { iu } from '../core/env.js';
 
 const MODE = 'sumo', LIMIT = 4;
+// Public games: IU rooms cannot be listed, so a public lobby sits in IU's matchmaking pool for this
+// mode and "Search for games" joins that pool (IU puts you in a public lobby that has space).
+const PUB_MODE = 'sumo-public';
 const HOST_PREFIX = 'gsh-';
+const hostPeerId = (playerId) => HOST_PREFIX + 'p' + String(playerId).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80);
+export const NO_PUBLIC = 'No public games right now. Host a game and make it public, or search again in a moment.';
 // IU room codes are 12 hex digits from iu.roomCode()
 export const normalizeIUCode = (c) => (c || '').toLowerCase().replace(/[^0-9a-f]/g, '').slice(0, 12);
 export const onlineAvailable = () => { const a = iu(); return !!(a && a.join && a.Peer); };
@@ -35,28 +40,45 @@ export class IUHost {
   on(ev, fn) { this.handlers[ev] = fn; return this; }
   emit(ev, ...a) { this.handlers[ev]?.(...a); }
 
-  open() {
+  open(pub = false) {
     if (!onlineAvailable()) { this.emit('error', unavailable); return; }
     const a = iu();
-    this.code = normalizeIUCode(a.roomCode());
+    this.pub = pub;
+    this.code = pub ? '' : normalizeIUCode(a.roomCode());
     let opened = false;
     let peerOpen = false;
+    const attempt = (this.attempt = (this.attempt || 0) + 1);
     // The match runs on the host's device, so once the room is up an IU hiccup is a notice (guests
     // pause on their side and IU reconnects), never a reason to end the host's game.
-    enterRoom({ mode: MODE, limit: LIMIT, code: this.code }, () => {
-      if (opened) { // back after an offline spell: same room, restore the peer link
+    enterRoom(pub ? { mode: PUB_MODE, limit: LIMIT } : { mode: MODE, limit: LIMIT, code: this.code }, (room) => {
+      if (attempt !== this.attempt) return;
+      if (pub && !opened && room && room.host !== undefined && room.host !== room.self) {
+        // IU placed us in a public lobby someone else already hosts: go back to a private room
+        this.emit('warn', 'Another public game is already waiting. Tap Search for games to join it.');
+        this.emit('pubTaken'); leaveRoom(); this.open(false); return;
+      }
+      if (opened) { // back after an offline spell (or the roster changed): same room, restore the peer link
         this.emit('warn', null);
         try { if (this.peer && this.peer.disconnected !== false) this.peer.reconnect?.(); } catch { /* still reconnecting */ }
         return;
       }
       opened = true;
-      const peer = new a.Peer(HOST_PREFIX + this.code);
+      const peer = new a.Peer(pub ? hostPeerId(room?.self ?? a.playerId) : HOST_PREFIX + this.code);
       this.peer = peer;
-      peer.on('open', () => { if (peerOpen) { this.emit('warn', null); return; } peerOpen = true; this.emit('open', this.code); });
+      peer.on('open', () => { if (peerOpen) { this.emit('warn', null); return; } peerOpen = true; this.emit('open', this.code, pub); });
       peer.on('connection', (conn) => this.accept(conn));
       peer.on('error', (err) => { if (peerOpen) this.emit('warn', 'Connection hiccup. Reconnecting…'); else this.emit('error', err?.message || 'Connection error'); });
     }, () => { if (opened) this.emit('warn', 'Lost connection to IU Arena. Reconnecting…'); else this.emit('error', 'Lost connection to IU Arena. Try again.'); },
     (e) => this.emit('error', e?.code === 4013 ? 'This room could not be opened. Try again.' : 'Could not open a room. Try again.'));
+  }
+
+  // Public on/off. Only while no one else is in the room: moving to the pool means a new IU room.
+  setPublic(on) {
+    if (!!on === !!this.pub || this.closed) return true;
+    if (this.conns.size) return false;
+    try { this.peer?.destroy(); } catch { /* */ }
+    this.peer = null; leaveRoom(); this.open(!!on);
+    return true;
   }
 
   accept(conn) {
@@ -103,6 +125,31 @@ export class IUClient {
       peer.on('error', (err) => { clearTimeout(timeout); this.emit('error', err?.message || 'Connection error'); });
     }, () => { if (opened && !this.closed) this.emit('close'); },
     (e) => { clearTimeout(timeout); this.emit('error', e?.code === 4013 ? 'That room is full or closed.' : 'Could not join that room.'); });
+  }
+  connectPublic() {
+    if (!onlineAvailable()) { this.emit('error', unavailable); return; }
+    const a = iu();
+    let opened = false, started = false;
+    const timeout = setTimeout(() => { if (!opened) { leaveRoom(); this.emit('error', NO_PUBLIC); } }, 12000);
+    enterRoom({ mode: PUB_MODE, limit: LIMIT }, (room) => {
+      if (started) return;
+      if (!room || room.host === undefined || room.host === room.self) { // nobody is hosting a public lobby
+        started = true; clearTimeout(timeout); leaveRoom(); this.emit('error', NO_PUBLIC); return;
+      }
+      started = true;
+      const peer = new a.Peer('gsc-' + sid());
+      this.peer = peer;
+      peer.on('open', () => {
+        const conn = peer.connect(hostPeerId(room.host), { label: 'game', metadata: { v: 1 } });
+        this.conn = conn;
+        const ok = () => { opened = true; clearTimeout(timeout); this.emit('open'); };
+        if (conn.open) ok(); else conn.on('open', ok);
+        conn.on('data', (raw) => { const m = parse(raw); if (m && typeof m === 'object') this.emit('data', m); });
+        conn.on('close', () => { clearTimeout(timeout); if (!this.closed) this.emit('close'); });
+      });
+      peer.on('error', (err) => { clearTimeout(timeout); this.emit('error', err?.message || 'Connection error'); });
+    }, () => { if (opened && !this.closed) this.emit('close'); },
+    () => { clearTimeout(timeout); this.emit('error', NO_PUBLIC); });
   }
   send(msg) { if (this.conn && this.conn.open) { try { this.conn.send(pack(msg)); } catch { /* ignore */ } } }
   close() { this.closed = true; try { this.conn?.close(); } catch { /* */ } setTimeout(() => { try { this.peer?.destroy(); } catch { /* */ } leaveRoom(); }, 100); }

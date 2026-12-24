@@ -9,6 +9,9 @@ Knock your friends off a shrinking planet. The last one standing wins the round.
 3. Pick a fighter, press **READY**, and the host starts the match.
    Empty slots can be filled with bot fighters (Easy / Normal / Hard).
 4. Want to play alone? Press **PRACTICE**.
+5. **Public games:** the host taps the **🌐 Private / Public** switch in the lobby. Anyone can then press
+   **SEARCH FOR GAMES** on the title screen, see the public games (host, arena, players, lobby or match
+   running) and join with one tap. The room code still works for friends.
 
 | Action | Keyboard | Gamepad | Phone |
 |---|---|---|---|
@@ -52,6 +55,9 @@ Gameplay, graphics, fighters, arenas and modes are identical. Only these parts d
 
 - **Online play** goes through IU Arena rooms (`IUArena.join` + `IUArena.Peer`) instead of the public
   PeerJS server. The host shares IU's 12-digit room code. Practice against bots works everywhere.
+  IU rooms can't be listed, so a **public** game moves into IU's matchmaking pool for this game, and
+  **SEARCH FOR GAMES** joins that pool: IU puts the player into a public lobby with space (or says none
+  is open). The host can switch to Public only before anyone has joined.
 - **Settings** are saved to the player's own IU save (`IUArena.storage`) instead of `localStorage`.
 - **Player names** are picked from preset space names with the 🎲 button (no free text, because other
   players can see them).

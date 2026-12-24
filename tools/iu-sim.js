@@ -7,7 +7,7 @@
   const listeners = {};
   const emit = (ev, d) => (listeners[ev] || []).forEach((f) => f(d));
   const bus = new BroadcastChannel('iusim');
-  let room = null;
+  let room = null, joinedAt = 0, roll = null; // roll: members answering a 'who' while we join
   const peers = new Map(); // id -> SimPeer (local)
   const conns = new Map(); // connectionId -> SimConn (local end)
   const send = (m) => bus.postMessage({ ...m, room });
@@ -17,6 +17,8 @@
     else if (m.k === 'accept' && conns.has(m.cid + 'b')) conns.get(m.cid + 'b').opened();
     else if (m.k === 'data' && conns.has(m.cid + m.to)) conns.get(m.cid + m.to).deliver(m.d);
     else if (m.k === 'close' && conns.has(m.cid + m.to)) conns.get(m.cid + m.to).remoteClose();
+    else if (m.k === 'who' && m.from !== player) send({ k: 'here', id: player, at: joinedAt, to: m.from });
+    else if (m.k === 'here' && m.to === player && roll) roll.push(m);
     else if (m.k === 'hello') { emit('room', { self: player, players: [{ id: player }], host: player, mode: 'sumo', limit: 4 }); }
   };
   class Emitter { constructor() { this.h = {}; } on(e, f) { (this.h[e] ||= []).push(f); return this; } fire(e, d) { (this.h[e] || []).forEach((f) => f(d)); } }
@@ -46,10 +48,14 @@
     roomCode() { return Array.from({ length: 12 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join(''); },
     join(opts) {
       if (opts.mode && !/^[a-z0-9_-]{1,32}$/.test(opts.mode)) throw new Error('bad mode');
-      room = (opts.mode || '') + ':' + (opts.code || 'public');
-      setTimeout(() => emit('room', { self: player, players: [{ id: player }], host: player, mode: opts.mode, limit: opts.limit }), 20);
+      room = (opts.mode || '') + ':' + (opts.code || 'public'); joinedAt = Date.now() + Math.random(); roll = [];
+      send({ k: 'who', from: player }); // the earliest member present is the room's host
+      setTimeout(() => {
+        const all = [...roll, { id: player, at: joinedAt }].sort((a, b) => a.at - b.at); roll = null;
+        emit('room', { self: player, players: all.map((x) => ({ id: x.id })), host: all[0].id, mode: opts.mode, limit: opts.limit });
+      }, 120);
     },
-    leave() { room = null; for (const p of peers.values()) p.destroy(); },
+    leave() { room = null; roll = null; for (const p of peers.values()) p.destroy(); },
     Peer: SimPeer,
   };
 })();
