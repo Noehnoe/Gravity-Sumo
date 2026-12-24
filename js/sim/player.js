@@ -14,6 +14,8 @@ export const GUARD_TIME = 1.1;    // Bulwark is immovable after landing
 export const RUSH_TIME = 0.36, RUSH_SPEED = 27; // Zip comet rush
 export const AURA_TIME = 2.8;     // Flare static field
 export const WARP_TIME = 0.5;     // Orbit warp wind-up (visible, rivals can step out of range; a hit cancels it)
+export const PHASE_TIME = 1.6;    // Wisp phase shift
+export const FROST_TIME = 1.6;    // Frostbite: how long a frozen rival slides without grip
 
 export function makePlayer(slot, fighter, name, bot) {
   return {
@@ -22,7 +24,7 @@ export function makePlayer(slot, fighter, name, bot) {
     x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, face: 0,
     state: 'alive', fallT: 0,
     pulseCd: 0, dashCd: 0, dashT: 0, holdT: -1, charge: 0, charging: false, pulseWas: false, lastDash: 0,
-    heavyT: 0, blink: false, over: false, shield: false, bedrock: false,
+    heavyT: 0, blink: false, over: false, shield: false, bedrock: false, frostT: 0, slowT: 0,
     abilCd: 0, abilT: 0, guardT: 0, lastAbil: 0, lastEmote: -1, emoteCd: 0, fxAbil: false, fxSlam: false,
     lastHitBy: -1, lastHitT: -99, stunT: 0,
     fxPulse: -1, fxDash: false, fxBlink: null, fxFall: false,
@@ -32,6 +34,7 @@ export function makePlayer(slot, fighter, name, bot) {
 
 export const EMPTY_INPUT = { mx: 0, mz: 0, pulse: false, dash: 0, abil: 0, seq: 0 };
 
+export const phasing = (p) => p.fighter === 'wisp' && p.abilT > 0;
 export function massOf(p) { return p.st.mass * (p.heavyT > 0 ? 3 : 1) * (p.guardT > 0 ? 4 : 1); }
 
 // Advance one player by dt with the given input. Writes fx* flags for the world to act on.
@@ -54,6 +57,8 @@ export function stepMotion(p, inp, dt, A, S, frozen = false) {
   p.stunT = Math.max(0, p.stunT - dt);
   p.abilCd = Math.max(0, p.abilCd - dt);
   p.guardT = Math.max(0, p.guardT - dt);
+  p.frostT = Math.max(0, p.frostT - dt);
+  p.slowT = Math.max(0, p.slowT - dt);
 
   let mx = frozen ? 0 : inp.mx, mz = frozen ? 0 : inp.mz;
   const ml = Math.hypot(mx, mz);
@@ -113,6 +118,7 @@ export function stepMotion(p, inp, dt, A, S, frozen = false) {
       else if (p.fighter === 'zip') { p.abilT = RUSH_TIME; p.vx = dx * RUSH_SPEED; p.vz = dz * RUSH_SPEED; p.dashT = RUSH_TIME; }
       else if (p.fighter === 'flare') p.abilT = AURA_TIME;
       else if (p.fighter === 'orbit') { p.abilT = WARP_TIME; p.fxAbil = false; } // swap resolves when the wind-up ends
+      else if (p.fighter === 'wisp') p.abilT = PHASE_TIME;
       p.holdT = -1; p.charging = false; p.charge = 0;
     }
   }
@@ -132,18 +138,19 @@ export function stepMotion(p, inp, dt, A, S, frozen = false) {
     }
   }
   const slamming = p.fighter === 'bulwark' && p.abilT > 0, aura = p.fighter === 'flare' && p.abilT > 0, warping = p.fighter === 'orbit' && p.abilT > 0;
+  const ghost = phasing(p), frost = p.frostT > 0, slow = p.slowT > 0;
 
   // --- Control acceleration (cannot push you past max speed, but knockback can)
-  const ctrl = (p.stunT > 0 ? 0.25 : 1) * (slamming ? 0.2 : 1) * (aura ? 1.3 : 1) * (warping ? 0.3 : 1);
+  const ctrl = (p.stunT > 0 ? 0.25 : 1) * (slamming ? 0.2 : 1) * (aura ? 1.3 : 1) * (warping ? 0.3 : 1) * (frost ? 0.12 : 1) * (slow ? 0.5 : 1) * (ghost ? 1.15 : 1);
   const accel = st.accel * A.accelMul * (p.charging ? 0.42 : 1) * (p.heavyT > 0 ? 0.75 : 1) * ctrl;
-  const maxS = st.maxSpeed * (p.charging ? 0.5 : 1) * (A.accelMul < 1 ? 1.25 : 1) * (aura ? 1.3 : 1);
+  const maxS = st.maxSpeed * (p.charging ? 0.5 : 1) * (A.accelMul < 1 ? 1.25 : 1) * (aura ? 1.3 : 1) * (slow ? 0.45 : 1) * (ghost ? 1.15 : 1);
   const sp0 = Math.hypot(p.vx, p.vz);
   let nvx = p.vx + mx * accel * dt, nvz = p.vz + mz * accel * dt;
   const sp1 = Math.hypot(nvx, nvz);
   if (sp1 > maxS && sp1 > sp0) { const lim = Math.max(sp0, maxS) / sp1; nvx *= lim; nvz *= lim; }
   p.vx = nvx; p.vz = nvz;
 
-  const fr = p.dashT > 0 ? 0.6 : A.friction * (p.heavyT > 0 ? 1.4 : 1);
+  const fr = p.dashT > 0 ? 0.6 : A.friction * (p.heavyT > 0 ? 1.4 : 1) * (frost ? 0.35 : 1); // frozen: no grip, keeps sliding
   const k = Math.exp(-fr * dt); p.vx *= k; p.vz *= k;
 
   // --- Rotating platform carries you along
@@ -170,5 +177,5 @@ export function stepMotion(p, inp, dt, A, S, frozen = false) {
 }
 
 // Fields copied across the network for each player (prediction needs all motion state).
-export const NET_FIELDS = ['x', 'z', 'y', 'vx', 'vz', 'vy', 'face', 'pulseCd', 'dashCd', 'dashT', 'holdT', 'charge', 'heavyT', 'stunT', 'fallT', 'lastDash', 'abilCd', 'abilT', 'guardT', 'lastAbil'];
+export const NET_FIELDS = ['x', 'z', 'y', 'vx', 'vz', 'vy', 'face', 'pulseCd', 'dashCd', 'dashT', 'holdT', 'charge', 'heavyT', 'stunT', 'fallT', 'lastDash', 'abilCd', 'abilT', 'guardT', 'lastAbil', 'frostT', 'slowT'];
 export const NET_FLAGS = ['charging', 'pulseWas', 'blink', 'over', 'shield', 'bedrock'];

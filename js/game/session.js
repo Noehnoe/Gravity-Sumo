@@ -240,7 +240,7 @@ export class HostSession extends Emitter {
         const q = prev[i] || p;
         return { ...p, st: undefined, x: q.x + (p.x - q.x) * a, y: q.y + (p.y - q.y) * a, z: q.z + (p.z - q.z) * a };
       }),
-      powerups: w.powerups, asteroids: w.asteroids, wells: w.wells,
+      powerups: w.powerups, asteroids: w.asteroids, wells: w.wells, objs: w.objs,
     };
   }
 

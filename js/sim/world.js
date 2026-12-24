@@ -2,7 +2,7 @@
 import { ARENAS, ARENA_INDEX } from '../data/arenas.js';
 import { rng, clamp } from '../core/util.js';
 import { createArenaState, updateArenaState, onSurface, spawnPoints, randomSurfacePoint, safeCenter, SUDDEN_DEATH } from './arena.js';
-import { makePlayer, stepMotion, massOf, EMPTY_INPUT } from './player.js';
+import { makePlayer, stepMotion, massOf, phasing, EMPTY_INPUT, FROST_TIME } from './player.js';
 import { BotBrain } from './bot.js';
 
 export const DT = 1 / 60;
@@ -26,7 +26,7 @@ export class World {
     this.round = 0; this.phase = 'intro'; this.phaseT = 0; this.roundT = 0; this.time = 0;
     this.events = []; this.eid = 1;
     this.powerups = []; this.puId = 1; this.puTimer = 6;
-    this.wells = [];
+    this.wells = []; this.objs = []; this.objId = 1; // objs: meteors, spore clouds, thrown rings
     this.asteroids = []; this.astId = 1; this.astTimer = 4;
     this.timeScale = 1; this.slowT = 0; this.bumpT = {};
     this.roundWinner = -1; this.matchWinner = -1;
@@ -48,14 +48,14 @@ export class World {
   startRound() {
     this.round++; this.phase = 'intro'; this.phaseT = 0; this.roundT = 0;
     this.S = createArenaState(this.A);
-    this.powerups = []; this.wells = []; this.asteroids = []; this.puTimer = 6; this.astTimer = 5;
+    this.powerups = []; this.wells = []; this.objs = []; this.asteroids = []; this.puTimer = 6; this.astTimer = 5;
     this.suddenDeath = false; this.bridgeBroken = false; this.lastCount = -1; this.roundWinner = -1; this.finalLock = -1;
     const pts = spawnPoints(this.A, this.S, this.players.length);
     this.players.forEach((p, i) => {
       Object.assign(p, {
         x: pts[i].x, z: pts[i].z, y: 0, vx: 0, vz: 0, vy: 0, face: pts[i].face,
         state: 'alive', fallT: 0, pulseCd: 0, dashCd: 0, dashT: 0, holdT: -1, charge: 0, charging: false,
-        heavyT: 0, blink: false, over: false, shield: false, bedrock: false,
+        heavyT: 0, blink: false, over: false, shield: false, bedrock: false, frostT: 0, slowT: 0,
         abilCd: INTRO_TIME + 1.2, abilT: 0, guardT: 0, rushHit: null, zapT: {},
         lastHitBy: -1, lastHitT: -99, stunT: 0,
       });
@@ -113,6 +113,7 @@ export class World {
     }
 
     this.updateWells(dt);
+    this.updateObjs(dt);
     this.collidePlayers();
     this.updateAuras();
     if (A.asteroids) this.updateAsteroids(dt);
@@ -206,7 +207,96 @@ export class World {
         this.emit('abil', { k: 'swap', s: p.slot, b: tgt.slot, x: p.x, z: p.z, x0, z0 });
         break;
       }
+      case 'frostbite': { // frost nova: rivals close by lose their grip and slide
+        const R = 4.6;
+        this.emit('abil', { k: 'frost', ...base, r: R + p.st.radius });
+        for (const q of this.players) {
+          if (q === p || q.state !== 'alive' || phasing(q)) continue;
+          const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 0.001;
+          if (d > R + p.st.radius + q.st.radius) continue;
+          if (q.shield) { this.applyDefenses(q, 99); continue; }
+          q.frostT = FROST_TIME; this.knock(p, q, dx / d, dz / d, 4, 0.15, 'frost');
+        }
+        break;
+      }
+      case 'magnus': { // magnet tether: yank the rival you're facing up to you
+        let tgt = null, bs = 1e9;
+        for (const q of this.players) {
+          if (q === p || q.state !== 'alive' || phasing(q)) continue;
+          const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 0.001, ahead = (dx * fx + dz * fz) / d;
+          if (d > 9.5 || ahead < 0.5) continue;
+          const sc = d - ahead * 4; if (sc < bs) { bs = sc; tgt = q; }
+        }
+        if (!tgt) { p.abilCd = 2; this.emit('abil', { k: 'tetherMiss', ...base }); break; }
+        const dx = p.x - tgt.x, dz = p.z - tgt.z, d = Math.hypot(dx, dz) || 0.001;
+        this.emit('abil', { k: 'tether', ...base, b: tgt.slot, tx: tgt.x, tz: tgt.z });
+        this.knock(p, tgt, dx, dz, 6 + d * 1.15, 0.45, 'tether');
+        break;
+      }
+      case 'wisp': this.emit('abil', { k: 'phase', ...base }); break;
+      case 'starfall': { // a meteor lands on the marked spot a second later
+        const x = p.x + fx * 5.2, z = p.z + fz * 5.2;
+        this.objs.push({ id: this.objId++, k: 'meteor', x, z, t: 1.0, r: 2.9, owner: p.slot });
+        this.emit('abil', { k: 'meteorCall', ...base, tx: x, tz: z });
+        break;
+      }
+      case 'mossy': { // sticky spore cloud just ahead
+        const x = p.x + fx * 2.4, z = p.z + fz * 2.4;
+        this.objs.push({ id: this.objId++, k: 'spore', x, z, t: 3.6, r: 3.3, owner: p.slot });
+        this.emit('abil', { k: 'spore', ...base, tx: x, tz: z });
+        break;
+      }
+      case 'ringo': { // boomerang ring
+        this.objs.push({ id: this.objId++, k: 'ring', x: p.x + fx, z: p.z + fz, vx: fx * 21, vz: fz * 21, t: 0, r: 0.55, owner: p.slot, back: false, hit: {} });
+        this.emit('abil', { k: 'toss', ...base });
+        break;
+      }
     }
+  }
+
+  // meteors, spore clouds and Ringo's ring
+  updateObjs(dt) {
+    for (const o of this.objs) {
+      const owner = this.player(o.owner);
+      if (o.k === 'meteor') {
+        o.t -= dt;
+        if (o.t > 0) continue;
+        o.dead = true;
+        this.emit('abil', { k: 'meteor', s: o.owner, x: o.x, z: o.z, r: o.r });
+        for (const q of this.players) {
+          if (q.state !== 'alive' || q.slot === o.owner) continue;
+          const dx = q.x - o.x, dz = q.z - o.z, d = Math.hypot(dx, dz) || 0.001;
+          if (d > o.r + q.st.radius) continue;
+          this.knock(owner || q, q, dx / d, dz / d, 15 + 9 * clamp(1 - d / o.r, 0, 1), 0.4, 'meteor');
+        }
+        for (const a of this.asteroids) { const dx = a.x - o.x, dz = a.z - o.z, d = Math.hypot(dx, dz) || 0.001; if (d < o.r + a.r) { a.vx += dx / d * 7; a.vz += dz / d * 7; } }
+      } else if (o.k === 'spore') {
+        o.t -= dt; if (o.t <= 0) { o.dead = true; continue; }
+        for (const q of this.players) {
+          if (q.state !== 'alive' || q.slot === o.owner || phasing(q)) continue;
+          if (Math.hypot(q.x - o.x, q.z - o.z) < o.r + q.st.radius * 0.5) { q.slowT = Math.max(q.slowT, 0.2); q.lastHitBy = o.owner; q.lastHitT = this.time; }
+        }
+      } else if (o.k === 'ring') {
+        o.t += dt;
+        if (!o.back && o.t > 0.42) { o.back = true; o.hit = {}; }
+        if (o.back) { // home in on Ringo (or fade out if Ringo is gone)
+          if (!owner || owner.state !== 'alive' || o.t > 2.4) { o.dead = true; continue; }
+          const dx = owner.x - o.x, dz = owner.z - o.z, d = Math.hypot(dx, dz) || 0.001;
+          if (d < owner.st.radius + 0.3) { o.dead = true; this.emit('abil', { k: 'catch', s: o.owner, x: owner.x, z: owner.z }); continue; }
+          const sp = 23; o.vx += (dx / d * sp - o.vx) * Math.min(1, dt * 9); o.vz += (dz / d * sp - o.vz) * Math.min(1, dt * 9);
+        }
+        o.x += o.vx * dt; o.z += o.vz * dt;
+        for (const q of this.players) {
+          if (q.state !== 'alive' || q.slot === o.owner || o.hit[q.slot] || phasing(q)) continue;
+          const dx = q.x - o.x, dz = q.z - o.z;
+          if (Math.hypot(dx, dz) > q.st.radius + o.r) continue;
+          o.hit[q.slot] = 1;
+          const sp = Math.hypot(o.vx, o.vz) || 1;
+          this.knock(owner || q, q, o.vx / sp, o.vz / sp, 13, 0.28, 'ring');
+        }
+      }
+    }
+    this.objs = this.objs.filter((o) => !o.dead);
   }
 
   // Emotes travel as a counter*8+id in the input so a tap can't be lost between packets.
@@ -251,6 +341,7 @@ export class World {
   }
 
   applyDefenses(q, mag) {
+    if (phasing(q)) return 0; // Wisp's phase shift: nothing can push it
     if (q.shield && mag > 3) { q.shield = false; this.emit('shieldPop', { s: q.slot, x: q.x, z: q.z }); return 0; }
     if (q.bedrock && mag > 10) { q.bedrock = false; this.emit('bedrock', { s: q.slot, x: q.x, z: q.z }); return mag * 0.35; }
     return mag;
@@ -259,7 +350,7 @@ export class World {
   applyPull(p, dt) {
     const st = p.st, R = st.pullRadius * (0.6 + 0.4 * p.charge) + st.radius;
     for (const q of this.players) {
-      if (q === p || q.state !== 'alive') continue;
+      if (q === p || q.state !== 'alive' || phasing(q)) continue;
       const dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz) || 0.001;
       if (d > R || d < st.radius + q.st.radius + 0.15) continue;
       const f = st.pullForce * Math.sqrt(1 - d / R) * (0.5 + 0.5 * p.charge) / massOf(q);
@@ -272,7 +363,7 @@ export class World {
     for (const w of this.wells) {
       w.t -= dt;
       for (const q of this.players) {
-        if (q.state !== 'alive' || q.slot === w.owner) continue;
+        if (q.state !== 'alive' || q.slot === w.owner || phasing(q)) continue;
         const dx = w.x - q.x, dz = w.z - q.z, d = Math.hypot(dx, dz) || 0.001;
         if (d > w.r) continue;
         const f = (w.pull || 26) * Math.sqrt(1 - d / w.r) / massOf(q);
@@ -299,6 +390,7 @@ export class World {
       const a = ps[i]; if (a.state !== 'alive') continue;
       for (let j = i + 1; j < ps.length; j++) {
         const b = ps[j]; if (b.state !== 'alive') continue;
+        if (phasing(a) || phasing(b)) continue; // Wisp glides straight through
         const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), rs = a.st.radius + b.st.radius;
         if (d >= rs || d < 1e-5) continue;
         const nx = dx / d, nz = dz / d, ma = massOf(a), mb = massOf(b);

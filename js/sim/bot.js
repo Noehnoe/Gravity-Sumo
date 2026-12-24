@@ -109,6 +109,12 @@ export class BotBrain {
         case 'vortex': use = d < 9 && d > 3 && !danger; aim = true; break;
         case 'orbit': use = d < 6.2 && ((danger && be > edge + 2) || (be > 4 && edge < 2.5)); aim = true; break;
         case 'flare': use = d < 4 && !danger; break;
+        case 'frostbite': use = d < 4.4 && be < 5 && !danger; break; // freeze them where a push finishes the job
+        case 'magnus': use = d < 9 && d > 3.2 && edge > 3.5; aim = true; break; // only reel in from a safe spot
+        case 'wisp': use = (danger && d < 5) || (best.charging && best.charge > 0.35 && d < best.st.pullRadius) || (best.dashT > 0 && d < 3); break;
+        case 'starfall': use = d > 3.4 && d < 7.2 && Math.hypot(best.vx, best.vz) < 5; aim = true; break;
+        case 'mossy': use = d < 5.2 && !danger; aim = true; break;
+        case 'ringo': use = d < 9 && d > 2.4 && align > -0.3; aim = true; break;
       }
       if (use) { inp.abil++; if (aim) { mx = dx / d; mz = dz / d; } }
     }
@@ -124,6 +130,11 @@ export class BotBrain {
       if (wl.owner === p.slot) continue;
       const dx = p.x - wl.x, dz = p.z - wl.z, d = Math.hypot(dx, dz) || 1;
       if (d < wl.r) { mx += dx / d * 1.2; mz += dz / d * 1.2; }
+    }
+    for (const o of w.objs || []) { // step out of meteor markers and spore clouds
+      if (o.owner === p.slot || o.k === 'ring') continue;
+      const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz) || 1, R = o.r + p.st.radius + (o.k === 'meteor' ? 0.8 : 0.3);
+      if (d < R && this.rnd() < L.dodge + 0.3) { const k = o.k === 'meteor' ? 1.8 : 1; mx += dx / d * k; mz += dz / d * k; }
     }
     for (const a of w.asteroids) {
       const dx = p.x - a.x, dz = p.z - a.z, d = Math.hypot(dx, dz) || 1;

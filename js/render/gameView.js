@@ -27,7 +27,7 @@ export class GameView {
     this.fx = new FX(this.scene, renderer);
     this.cam = new CameraRig(renderer.camera);
     this.fighters = new Map();
-    this.pus = new Map(); this.asts = new Map(); this.wellViews = [];
+    this.pus = new Map(); this.asts = new Map(); this.wellViews = []; this.objViews = new Map();
     this.lanes = new THREE.Group(); this.scene.add(this.lanes);
     this.t = 0; this.fxScale = 1; this.hitstop = 0;
     this.localSlot = -1;
@@ -126,6 +126,7 @@ export class GameView {
     for (const type of Object.keys(PU_COLORS)) { const v = this.makePowerup({ id: -1, type, x: 0, z: 0, t: 0 }); tmp.add(v.g); }
     const a = this.makeAsteroid({ id: -1, seed: 1, r: 1.2, x: 0, z: 0, vx: 1, vz: 0, rot: 0 }); tmp.add(a.g); tmp.add(a.lane);
     const wells = this.wellViews.length; this.updateWells(0, [{ x: 0, z: 0, t: 1 }]);
+    for (const k of ['meteor', 'spore', 'ring']) { const v = this.makeObj({ k, x: 0, z: 0, t: 1, r: 3, owner: -1 }); tmp.add(v.g); }
     this.fx.ring(0, 0, 1, 0xffffff, { alpha: 0, dur: 0.01 }); this.fx.dome(0, -50, 0, 1, 0xffffff, { alpha: 0, dur: 0.01 }); this.fx.flash(0, -50, 0, 0xffffff, 0.01, 0.01, 0);
     // hidden parts (KO eyes, alt mouths, shield bubbles, auras) only compile when first shown — so show them for the compile
     // every fighter type, not just the ones on screen: switching fighters in the lobby then compiles
@@ -222,6 +223,8 @@ export class GameView {
     this.asts.clear();
     for (const w of this.wellViews) drop(w.g);
     this.wellViews = [];
+    for (const v of this.objViews.values()) drop(v.g);
+    this.objViews.clear();
   }
 
   // ------------------------------------------------------------------ per-frame
@@ -247,6 +250,7 @@ export class GameView {
         if (this.podium && view.phase === 'matchEnd') { this.podiumPose(p, view); f.update(vdt, p, { fx: this.fx, t: this.t }); continue; }
         f.update(vdt, p, { fx: this.fx, t: this.t });
         if (p.state === 'alive' && ((p.abilT || 0) > 0 || (p.guardT || 0) > 0)) this.abilityFx(p, f, vdt);
+        if (p.state === 'alive' && ((p.frostT || 0) > 0 || (p.slowT || 0) > 0)) this.statusFx(p, vdt);
         if (p.slot === this.localSlot && this.audio) { const lv = p.charging && p.state === 'alive' ? p.charge || 0.01 : 0; if (lv || this.chargeSnd) this.audio.chargeLevel(lv); this.chargeSnd = lv > 0; }
         if (p.state === 'alive') focus.push({ x: p.x, z: p.z, w: p.slot === this.localSlot ? 1.4 : 1 });
         else if (p.state === 'falling' && p.fallT < 0.6) focus.push({ x: p.x, z: p.z, w: 0.6 });
@@ -263,6 +267,7 @@ export class GameView {
       this.updatePowerups(vdt, view.powerups || []);
       this.updateAsteroids(vdt, view.asteroids || []);
       this.updateWells(vdt, view.wells || []);
+      this.updateObjs(vdt, view.objs || []);
     } else {
       this.arena.update(dt, { r: def?.radius ?? 10, angle: this.t * 0.02 });
       this.cam.update(dt, [{ x: 0, z: 0, w: 1 }], def?.radius ?? 10, this.camOpts || {});
@@ -291,10 +296,88 @@ export class GameView {
       for (let i = n(70); i--;) { const a = Math.random() * 6.283, r = 2.2 - t * 1.2; fx.p(p.x + Math.cos(a) * r, y + 0.4 + Math.random() * 1.2, p.z + Math.sin(a) * r, -Math.cos(a) * 3, 0, -Math.sin(a) * 3, Math.random() < 0.4 ? 0xffffff : c, 0.12 + Math.random() * 0.08, 0.25, { bright: 3, drag: 1, grav: 0 }); }
       if (Math.random() < dt * 8) fx.ring(p.x, p.z, 2.4 - t * 1.4, c, { dur: 0.18, bright: 2, alpha: 0.6 });
     }
+    if (id === 'wisp' && p.abilT > 0) { // phase: drifting ghost motes and a faint after-image trail
+      for (let i = n(60); i--;) { const a = Math.random() * 6.283, r = 0.5 + Math.random() * 0.8; fx.p(p.x + Math.cos(a) * r, y + 0.3 + Math.random() * 1.4, p.z + Math.sin(a) * r, -p.vx * 0.2 + Math.cos(a) * 0.4, 0.6 + Math.random() * 0.6, -p.vz * 0.2 + Math.sin(a) * 0.4, Math.random() < 0.3 ? 0xffffff : c, 0.18 + Math.random() * 0.14, 0.6, { bright: 1.6, drag: 1.5, grav: -0.5, alpha: 0.6, sizeEnd: 0.4 }); }
+    }
     if (id === 'bulwark') {
       if (p.abilT > 0) for (let i = n(40); i--;) fx.p(p.x + (Math.random() - 0.5) * 1.6, y + 0.3, p.z + (Math.random() - 0.5) * 1.6, 0, -1, 0, 0xff8a2c, 0.14, 0.4, { bright: 2.5, grav: 6 });
       if (p.guardT > 0) for (let i = n(50); i--;) { const a = Math.random() * 6.283; fx.p(p.x + Math.cos(a) * 1.15, 0.08, p.z + Math.sin(a) * 1.15, 0, 1.4 + Math.random(), 0, 0xffb347, 0.12, 0.35, { bright: 2.4, grav: 0, drag: 1 }); }
     }
+  }
+
+  // rivals hit by Frost Nova (frozen: ice crystals, a frosty ring) or caught in spores (slowed)
+  statusFx(p, dt) {
+    const fx = this.fx, y = p.y || 0;
+    const n = (rate) => { const k = rate * dt; return Math.floor(k) + (Math.random() < k % 1 ? 1 : 0); };
+    if (p.frostT > 0) {
+      for (let i = n(36); i--;) { const a = Math.random() * 6.283, r = 0.55 + Math.random() * 0.5; fx.p(p.x + Math.cos(a) * r, y + 0.2 + Math.random() * 1.3, p.z + Math.sin(a) * r, 0, 0.3, 0, Math.random() < 0.5 ? 0xffffff : 0xa8e6ff, 0.08 + Math.random() * 0.08, 0.5, { bright: 2.4, drag: 2, grav: 1.5 }); }
+      if (Math.random() < dt * 6) fx.ring(p.x, p.z, 1.25, 0x9fdcff, { dur: 0.3, r0: 1.0, bright: 1.6, alpha: 0.5 });
+    }
+    if (p.slowT > 0) for (let i = n(18); i--;) { const a = Math.random() * 6.283; fx.p(p.x + Math.cos(a) * 0.7, y + 0.4 + Math.random() * 1.1, p.z + Math.sin(a) * 0.7, 0, -0.4, 0, 0xb6ff5a, 0.1 + Math.random() * 0.06, 0.6, { bright: 1.6, drag: 3, grav: 1 }); }
+  }
+
+  // ability objects: meteor (marker + falling rock), spore cloud, Ringo's thrown ring
+  makeObj(o) {
+    const g = new THREE.Group(), f = this.fighters.get(o.owner), c = new THREE.Color(f ? f.def.glow : 0xffffff);
+    const v = { g, k: o.k, t: 0 };
+    if (o.k === 'meteor') {
+      v.mark = new THREE.Mesh(new THREE.RingGeometry(0.05, 1, 64), new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uC: { value: c.clone().multiplyScalar(1.6) }, uT: { value: 0 }, uA: { value: 1 } },
+        vertexShader: `varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `uniform vec3 uC; uniform float uT, uA; varying vec2 vP; float sq(float x){ return x * x; }
+          void main(){ float r = length(vP); float a = atan(vP.y, vP.x + 1e-5);
+            float rim = exp(-sq((r - 0.96) * 30.0)); float inner = exp(-sq((r - (1.0 - fract(uT * 2.2)) * 0.95) * 22.0)) * 0.7;
+            float cross = (exp(-sq(vP.x * 40.0)) + exp(-sq(vP.y * 40.0))) * step(r, 0.42) * 0.8; float dashes = step(0.5, fract(a * 6.0 / 3.14159 + uT)) * exp(-sq((r - 0.7) * 40.0)) * 0.6;
+            gl_FragColor = vec4(uC * (rim + inner + cross + dashes + 0.08 * (1.0 - r)) * uA, 1.0); }`,
+      }));
+      v.mark.rotation.x = -Math.PI / 2; v.mark.position.y = 0.08; v.mark.scale.setScalar(o.r); v.mark.renderOrder = 4; g.add(v.mark);
+      const geo = new THREE.IcosahedronGeometry(0.75, 1); { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) { const k = 1 + 0.22 * Math.sin(p.getX(i) * 5.1 + p.getY(i) * 3.7) * Math.cos(p.getZ(i) * 4.3); p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k); } geo.computeVertexNormals(); }
+      v.rock = new THREE.Mesh(geo, neonMat({ color: 0x2a2230, roughness: 0.85, emissive: c.getHex(), emissiveIntensity: 0.6, rim: c.getHex(), rimStrength: 2.2, rimPower: 2 }));
+      v.rock.castShadow = true; g.add(v.rock);
+      v.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color: c.clone().multiplyScalar(1.8), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })); v.glow.scale.setScalar(3.2); g.add(v.glow);
+    } else if (o.k === 'spore') {
+      v.puffs = Array.from({ length: 26 }, (_, i) => {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color: new THREE.Color(i % 3 ? 0x7dcf2a : 0xc8ff6a).multiplyScalar(0.9), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+        g.add(s); return { s, a: Math.random() * 6.283, r: Math.random(), y: 0.3 + Math.random() * 1.6, sp: (Math.random() - 0.5) * 1.2, sz: 1.2 + Math.random() * 1.4 };
+      });
+      v.ground = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ map: softTexture(), color: new THREE.Color(0x6bd12a).multiplyScalar(0.7), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+      v.ground.rotation.x = -Math.PI / 2; v.ground.position.y = 0.06; g.add(v.ground);
+    } else if (o.k === 'ring') {
+      v.ring = new THREE.Group(); v.ring.position.y = 0.95; g.add(v.ring);
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.09, 12, 64), neonMat({ color: f ? f.def.color : 0xffb347, roughness: 0.25, metalness: 0.5, emissive: c.getHex(), emissiveIntensity: 0.7, rim: 0xffffff, rimStrength: 1.4 }));
+      band.rotation.x = Math.PI / 2; band.scale.z = 0.45; v.ring.add(band);
+      const inner = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.035, 8, 48), glowMat(c.getHex(), 2.2)); inner.rotation.x = Math.PI / 2; v.ring.add(inner);
+      v.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color: c.clone().multiplyScalar(1.2), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })); v.glow.scale.setScalar(2.2); v.ring.add(v.glow);
+    }
+    this.scene.add(g); return v;
+  }
+
+  updateObjs(dt, list) {
+    const seen = new Set();
+    for (const f of this.fighters.values()) f.ringOut = false;
+    for (const o of list) {
+      seen.add(o.id);
+      let v = this.objViews.get(o.id); if (!v) { v = this.makeObj(o); this.objViews.set(o.id, v); }
+      v.t += dt; v.g.position.set(o.x, 0, o.z);
+      const fx = this.fx, f = this.fighters.get(o.owner), c = f ? f.def.glow : 0xffffff;
+      if (o.k === 'meteor') { // the rock falls from high above as the timer runs out
+        const k = clamp(o.t / 1.0, 0, 1), h = 0.6 + k * k * 16;
+        v.rock.position.set(k * 3.5, h, -k * 2.5); v.rock.rotation.x += dt * 4; v.rock.rotation.y += dt * 3;
+        v.glow.position.copy(v.rock.position); v.glow.material.opacity = 0.9;
+        v.mark.material.uniforms.uT.value = v.t; v.mark.material.uniforms.uA.value = clamp(v.t / 0.15, 0, 1) * (0.7 + 0.3 * Math.sin(v.t * 18));
+        if (Math.random() < 0.9) fx.p(o.x + v.rock.position.x + (Math.random() - 0.5) * 0.6, v.rock.position.y + 0.5, o.z + v.rock.position.z + (Math.random() - 0.5) * 0.6, 1.5, 4, -1, Math.random() < 0.3 ? 0xffffff : c, 0.35 + Math.random() * 0.3, 0.4, { bright: 2.6, drag: 2, grav: 0, sizeEnd: 0.1 });
+      } else if (o.k === 'spore') {
+        const life = clamp(v.t / 0.35, 0, 1) * clamp(o.t / 0.6, 0, 1);
+        for (const p of v.puffs) { p.a += dt * p.sp; const r = o.r * (0.25 + 0.75 * p.r); p.s.position.set(Math.cos(p.a) * r, p.y + Math.sin(v.t * 1.3 + p.a) * 0.2, Math.sin(p.a) * r); p.s.scale.setScalar(p.sz * (0.7 + 0.3 * life)); p.s.material.opacity = 0.32 * life; }
+        v.ground.scale.setScalar(o.r * 1.15); v.ground.material.opacity = 0.55 * life;
+        if (Math.random() < dt * 14 * life) { const a = Math.random() * 6.283, r = Math.random() * o.r; fx.p(o.x + Math.cos(a) * r, 0.2, o.z + Math.sin(a) * r, 0, 0.6 + Math.random() * 0.6, 0, Math.random() < 0.3 ? 0xffffff : 0xb6ff5a, 0.08 + Math.random() * 0.06, 1.0, { bright: 2, drag: 1, grav: -0.2 }); }
+      } else if (o.k === 'ring') {
+        v.ring.rotation.y += dt * 22; v.ring.rotation.z = Math.sin(v.t * 9) * 0.12;
+        if (f) f.ringOut = true;
+        for (let i = 0; i < 3; i++) fx.p(o.x + (Math.random() - 0.5) * 0.9, 0.95, o.z + (Math.random() - 0.5) * 0.9, 0, 0.2, 0, Math.random() < 0.3 ? 0xffffff : c, 0.14, 0.28, { bright: 2.4, drag: 2, grav: 0 });
+      }
+    }
+    for (const [id, v] of this.objViews) if (!seen.has(id)) { drop(v.g); this.objViews.delete(id); }
   }
 
   abilityEvent(e) {
@@ -328,8 +411,33 @@ export class GameView {
       }
       case 'fizzle': fx.sparks(e.x, 1, e.z, 0x8090a0, 10, 3, { up: 1, life: 0.3 }); break;
       case 'aura': fx.ring(e.x, e.z, 2.4, c, { dur: 0.35, bright: 2.5 }); fx.flash(e.x, 1, e.z, c, 3.5, 0.3); f?.onEvent('pickup'); break;
+      case 'frost': {
+        fx.ring(e.x, e.z, e.r, 0xbfeaff, { dur: 0.5, width: 0.08, bright: 2.6 }); fx.ring(e.x, e.z, e.r * 0.7, 0xffffff, { dur: 0.4, width: 0.05, bright: 1.4, alpha: 0.6 });
+        fx.dome(e.x, 0, e.z, e.r * 0.85, 0x9fdcff, { dur: 0.5, alpha: 0.4 }); fx.flash(e.x, 1, e.z, 0xdff6ff, 5, 0.3); fx.light(e.x, 1.2, e.z, 0x9fdcff, 26, 0.4, e.r * 2.5);
+        for (let k = 0; k < 70; k++) { const a = Math.random() * 6.283, s = 6 + Math.random() * 8; fx.p(e.x + Math.cos(a) * 0.8, 0.3 + Math.random() * 1.2, e.z + Math.sin(a) * 0.8, Math.cos(a) * s, 1 + Math.random() * 2, Math.sin(a) * s, Math.random() < 0.4 ? 0xffffff : 0xa8e6ff, 0.1 + Math.random() * 0.12, 0.5 + Math.random() * 0.3, { bright: 2.8, drag: 2.5, grav: 4 }); }
+        this.arena.ripple(e.x, e.z, 1.2, 0x9fdcff); this.cam.shake(0.35); this.cam.kick(0.12); f?.onEvent('pulse', { c: 0.7 }); break;
+      }
+      case 'tether': case 'tetherMiss': {
+        const tx = e.k === 'tether' ? e.tx : e.x + Math.cos(e.f) * 8, tz = e.k === 'tether' ? e.tz : e.z + Math.sin(e.f) * 8;
+        for (let k = 0; k <= 30; k++) { const t = k / 30, wob = Math.sin(t * 18) * 0.12; fx.p(e.x + (tx - e.x) * t - Math.sin(e.f) * wob, 0.95, e.z + (tz - e.z) * t + Math.cos(e.f) * wob, 0, 0, 0, k % 4 ? c : 0xffffff, 0.2, e.k === 'tether' ? 0.35 : 0.2, { bright: 3, drag: 0, grav: 0 }); }
+        fx.flash(e.x + Math.cos(e.f), 0.95, e.z + Math.sin(e.f), c, 3, 0.2);
+        if (e.k === 'tether') { fx.flash(tx, 0.95, tz, c, 4, 0.3); fx.ring(tx, tz, 1.6, c, { dur: 0.3, bright: 2.2 }); fx.sparks(tx, 0.95, tz, c, 24, 7, { up: 0.6, life: 0.4 }); this.cam.kick(0.12); this.r.fx.aberration += 0.008; }
+        f?.onEvent('pulse', { c: 0.4 }); break;
+      }
+      case 'phase': fx.flash(e.x, 1, e.z, c, 4.5, 0.35); fx.ring(e.x, e.z, 2.2, c, { dur: 0.4, bright: 2 }); fx.dome(e.x, 0, e.z, 1.6, c, { dur: 0.35, alpha: 0.35 }); f?.onEvent('pickup'); break;
+      case 'meteorCall': fx.flash(e.x, 1.6, e.z, c, 3.5, 0.3); fx.sparks(e.x, 1.6, e.z, c, 20, 5, { up: 1.5, grav: -1, life: 0.5 }); fx.ring(e.tx, e.tz, 2.9, c, { dur: 0.3, bright: 1.6, alpha: 0.6 }); f?.onEvent('pulse', { c: 0.3 }); break;
+      case 'meteor': {
+        fx.ring(e.x, e.z, e.r + 0.6, c, { dur: 0.5, width: 0.1, bright: 3 }); fx.dome(e.x, 0, e.z, e.r, c, { dur: 0.45, alpha: 0.5 });
+        fx.flash(e.x, 0.8, e.z, 0xffffff, 6, 0.3, 3); fx.flash(e.x, 0.8, e.z, c, 9, 0.5); fx.light(e.x, 1.5, e.z, c, 40, 0.45, 18);
+        fx.dust(e.x, e.z, 0x8a7a90, 40, 8); fx.sparks(e.x, 0.4, e.z, c, 70, 13, { up: 1.4, life: 0.8, size: 0.22 }); fx.sparks(e.x, 0.4, e.z, 0x3a3040, 30, 9, { up: 1.6, life: 1, size: 0.3, bright: 0.6 });
+        this.arena.ripple(e.x, e.z, 2, c); this.r.shock(new THREE.Vector3(e.x, 0.3, e.z), 1.5); this.cam.shake(0.65); this.cam.kick(0.25); this.hitstop = 0.05;
+        if (local) navigator.vibrate?.(50); break;
+      }
+      case 'spore': { for (let k = 0; k < 40; k++) { const a = Math.random() * 6.283, s = 1.5 + Math.random() * 3; fx.p(e.tx, 0.6 + Math.random(), e.tz, Math.cos(a) * s, 0.5 + Math.random(), Math.sin(a) * s, Math.random() < 0.3 ? 0xffffff : 0x9be22e, 0.3 + Math.random() * 0.3, 0.8, { bright: 1.4, drag: 2.5, grav: -0.3, alpha: 0.7, sizeEnd: 1.4 }); } fx.flash(e.x, 1, e.z, c, 3, 0.25); f?.onEvent('pulse', { c: 0.4 }); break; }
+      case 'toss': fx.flash(e.x + Math.cos(e.f), 1, e.z + Math.sin(e.f), c, 3, 0.2); fx.sparks(e.x, 1, e.z, c, 16, 6, { dir: [Math.cos(e.f), Math.sin(e.f)], spread: 0.8, up: 0.3, life: 0.3 }); f?.onEvent('dash'); break;
+      case 'catch': fx.flash(e.x, 1, e.z, c, 2.5, 0.2); fx.ring(e.x, e.z, 1.4, c, { dur: 0.25, bright: 1.8 }); f?.onEvent('pickup'); break;
     }
-    if (local || e.k !== 'fizzle') A?.ability(e.k, pan);
+    if (local || (e.k !== 'fizzle' && e.k !== 'tetherMiss')) A?.ability(e.k, pan);
   }
 
   // ------------------------------------------------------------------ events → juice

@@ -23,7 +23,7 @@ Knock your friends off a shrinking planet. The last one standing wins the round.
 The arena shrinks during each round. When the timer hits 0:00, it's **sudden death**.
 
 ## Fighters
-All six fighters have the same weight, speed and power. What sets them apart is their ability:
+All twelve fighters have the same weight, speed and power. What sets them apart is their ability:
 
 | Fighter | Ability |
 |---|---|
@@ -33,6 +33,12 @@ All six fighters have the same weight, speed and power. What sets them apart is 
 | **Vortex** | **Singularity**: a mini black hole that pulls rivals in, then explodes. |
 | **Orbit** | **Warp Swap**: charge a half-second warp, then swap places with a nearby rival you are facing. Getting hit cancels it (15 s cooldown). |
 | **Flare** | **Static Field**: move faster and zap anyone you touch. |
+| **Frostbite** | **Frost Nova**: a burst of frost makes nearby rivals lose their grip and slide helplessly for a moment (9 s cooldown). |
+| **Magnus** | **Mag Tether**: lock on to a rival in front of you and yank them right up to you (8 s cooldown; a miss refunds most of it). |
+| **Wisp** | **Phase Shift**: turn ghostly for 1.6 s; nothing can push you and you glide through rivals (10 s cooldown). |
+| **Starfall** | **Meteor Call**: mark a spot ahead; a second later a meteor slams down and blasts everyone there (9 s cooldown). |
+| **Mossy** | **Spore Cloud**: puff out a sticky spore cloud; rivals inside move in slow motion (9 s cooldown). |
+| **Ringo** | **Ring Toss**: throw your ring like a boomerang; it knocks rivals on the way out and on the way back (7 s cooldown). |
 
 **Power-ups** spawn during each round: Heavy, Blink, Black Hole, Overcharge and Shield.
 

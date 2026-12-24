@@ -247,6 +247,15 @@ export class Audio {
       case 'swap': [96, 91, 88, 84].forEach((n, i) => I.celesta(n, t + i * 0.03, 0.8, o)); [72, 79, 84, 91].forEach((n, i) => I.glock(n, t + 0.1 + i * 0.03, 0.7, o)); this.noise({ t, d: 0.3, peak: 0.07, dest: o, type: 'highpass', f: 5000 }); break;
       case 'aura': I.strings(76, t, 2.6, 0.7, o, { att: 0.05, rel: 0.4, tremolo: 18 }); I.strings(83, t, 2.6, 0.5, o, { att: 0.05, rel: 0.4, tremolo: 18 }); [88, 95, 100].forEach((n, i) => I.glock(n, t + i * 0.04, 0.6, o)); break;
       case 'fizzle': I.pizz(45, t, 0.8, o); I.pizz(44, t + 0.1, 0.7, o); break;
+      case 'frost': [91, 96, 98, 103].forEach((n, i) => I.celesta(n, t + i * 0.035, 0.8, o)); [84, 88, 91].forEach((n, i) => I.glock(n, t + 0.05 + i * 0.04, 0.6, o)); I.strings(79, t, 0.9, 0.5, o, { att: 0.02, rel: 0.6, tremolo: 16 }); this.noise({ t, a: 0.005, d: 0.6, peak: 0.12, dest: o, type: 'highpass', f: 4000 }); I.cymbal(t, 0.35, o, 2.4); break;
+      case 'tether': I.brass(43, t, 0.3, 0.8, o, { att: 0.01 }); I.brass(50, t + 0.06, 0.3, 0.7, o, { att: 0.01 }); this.noise({ t, a: 0.01, d: 0.3, peak: 0.12, dest: o, type: 'bandpass', f: 3000, f2: 500, q: 2 }); I.timpani(31, t + 0.05, 0.8, o); break;
+      case 'tetherMiss': this.noise({ t, a: 0.01, d: 0.25, peak: 0.08, dest: o, type: 'bandpass', f: 2500, f2: 900, q: 2 }); I.pizz(43, t + 0.08, 0.7, o); break;
+      case 'phase': I.choir(74, t, 1.4, 0.6, o, { att: 0.05, rel: 0.8 }); I.choir(81, t, 1.4, 0.45, o, { att: 0.05, rel: 0.8 }); [86, 93, 98].forEach((n, i) => I.celesta(n, t + i * 0.06, 0.6, o)); this.noise({ t, a: 0.1, d: 0.8, peak: 0.05, dest: o, type: 'highpass', f: 6000 }); break;
+      case 'meteorCall': [67, 74, 79].forEach((n, i) => I.glock(n, t + i * 0.05, 0.7, o)); I.choir(55, t, 1.0, 0.6, o, { att: 0.5, rel: 0.2 }); this.noise({ t, a: 0.9, d: 0.1, peak: 0.1, dest: o, type: 'bandpass', f: 400, f2: 3000, q: 1 }); break;
+      case 'meteor': I.taiko(t, 1, o, 58); I.gong(t, 0.8, o, 44); I.timpani(26, t, 1, o); I.cymbal(t, 0.6, o, 1.8); [26, 33].forEach((n) => I.brass(n, t, 0.5, 1, o)); this.noise({ t, a: 0.002, d: 0.7, peak: 0.25, dest: o, type: 'lowpass', f: 900 }); break;
+      case 'spore': [60, 64, 67].forEach((n, i) => I.marimba(n, t + i * 0.05, 0.7, o)); I.flute(72, t + 0.1, 0.6, 0.5, o, 84); this.noise({ t, a: 0.05, d: 0.5, peak: 0.07, dest: o, type: 'bandpass', f: 900, f2: 400, q: 0.8 }); break;
+      case 'toss': [76, 81, 86].forEach((n, i) => I.harp(n, t + i * 0.03, 0.6, o)); this.noise({ t, a: 0.01, d: 0.25, peak: 0.08, dest: o, type: 'bandpass', f: 1200, f2: 3500, q: 1.5 }); break;
+      case 'catch': I.glock(88, t, 0.6, o); I.glock(93, t + 0.05, 0.5, o); break;
     }
   }
 

@@ -2,7 +2,8 @@
 import { NET_FIELDS, NET_FLAGS } from '../sim/player.js';
 import { POWERUPS } from '../sim/world.js';
 
-export const PROTO = 1;
+export const PROTO = 2; // 2: six new fighters + ability objects (meteors, spores, rings)
+const OBJ_KINDS = ['meteor', 'spore', 'ring'];
 export const SNAP_EVERY = 2; // ticks per snapshot (60 Hz sim -> 30 Hz snapshots)
 const STATES = ['alive', 'falling', 'out'];
 const PHASES = ['intro', 'play', 'roundEnd', 'matchEnd'];
@@ -25,6 +26,7 @@ export function encodeSnapshot(w, tick, acks, events, tm) {
     pu: w.powerups.map((u) => [u.id, POWERUPS.indexOf(u.type), q(u.x), q(u.z), q(u.t)]),
     as: w.asteroids.map((a) => [a.id, q(a.x), q(a.z), q(a.vx), q(a.vz), q(a.r), q(a.rot), a.seed]),
     w: w.wells.map((x) => [q(x.x), q(x.z), q(x.t), x.r, x.owner]),
+    o: w.objs.map((o) => [o.id, OBJ_KINDS.indexOf(o.k), q(o.x), q(o.z), q(o.t), q(o.r), o.owner, o.back ? 1 : 0]),
     e: events.length ? events : undefined,
   };
 }
@@ -49,6 +51,7 @@ export function decodeSnapshot(m) {
     powerups: m.pu.map((u) => ({ id: u[0], type: POWERUPS[u[1]], x: u[2], z: u[3], t: u[4] })),
     asteroids: m.as.map((a) => ({ id: a[0], x: a[1], z: a[2], vx: a[3], vz: a[4], r: a[5], rot: a[6], seed: a[7] })),
     wells: m.w.map((x) => ({ x: x[0], z: x[1], t: x[2], r: x[3], owner: x[4] })),
+    objs: (m.o || []).map((o) => ({ id: o[0], k: OBJ_KINDS[o[1]], x: o[2], z: o[3], t: o[4], r: o[5], owner: o[6], back: !!o[7] })),
     events: m.e || [],
   };
 }

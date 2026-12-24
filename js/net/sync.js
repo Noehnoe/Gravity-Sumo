@@ -115,6 +115,7 @@ export class ClientSync {
       }),
       powerups: b.powerups.map((ub) => { const ua = a.powerups.find((u) => u.id === ub.id); return ua ? { ...ub, x: lerp(ua.x, ub.x, t), z: lerp(ua.z, ub.z, t) } : ub; }),
       asteroids: b.asteroids.map((ab) => { const aa = a.asteroids.find((u) => u.id === ab.id); return aa ? { ...ab, x: lerp(aa.x, ab.x, t), z: lerp(aa.z, ab.z, t), rot: lerp(aa.rot, ab.rot, t) } : ab; }),
+      objs: (b.objs || []).map((ob) => { const oa = (a.objs || []).find((u) => u.id === ob.id); return oa ? { ...ob, x: lerp(oa.x, ob.x, t), z: lerp(oa.z, ob.z, t) } : ob; }),
     };
     // local player: predicted state + decaying correction offset
     if (this.pred && this.latest.timeScale >= 0.99) {
