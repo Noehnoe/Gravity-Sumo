@@ -16,7 +16,7 @@ const store = globalThis.__GS_ARENA__ ? {
 };
 const DEFAULTS = {
   name: '', fighter: 'orbit', quality: 'auto', autoQuality: null, shake: true,
-  master: 0.8, music: 0.55, sfx: 0.9, rounds: 5, botLevel: 'normal', lastArena: 'moon', seenHelp: false, musicTheme: 'christmas', casualMusic: true,
+  master: 0.8, music: 0.55, sfx: 0.9, rounds: 5, botLevel: 'normal', lastArena: 'moon', seenHelp: false, musicTheme: 'christmas', casualMusic: true, favTrack: 'auto',
 };
 export const settings = { ...DEFAULTS };
 // only known keys with the right type are taken from a save (guards against old or damaged data)

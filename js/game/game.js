@@ -8,7 +8,7 @@ import { settings, saveSettings, clientId } from '../core/settings.js';
 import { FIGHTERS } from '../data/fighters.js';
 import { ARENAS } from '../data/arenas.js';
 import { clamp } from '../core/util.js';
-import { MUSIC_STYLES } from '../audio/music.js';
+import { MUSIC_STYLES, SCORE } from '../audio/music.js';
 import * as THREE from 'three';
 const _aimV = new THREE.Vector3();
 
@@ -52,10 +52,21 @@ export class Game {
       const cas = settings.casualMusic !== false;
       if (this.audio.casual !== cas) { this.audio.casual = cas; if (this.audio.score?.track) this.audio.score.switchStyle(cas); else if (this.audio.score) this.audio.score.casual = cas; }
     }
+    // favourite match track changed mid-match (pause menu): switch now if the arena track is playing
+    if (this.mode === 'match' && this.arenaTrack) {
+      const want = this.matchTrack();
+      if (want !== this.arenaTrack) { const playing = this.audio?.track?.name === this.arenaTrack; this.arenaTrack = want; if (playing) this.audio.music(want); }
+    }
     if (this.audio && this.audio.theme !== mt) { // music style: swap the menu theme / seasonal percussion live
       this.audio.theme = mt; if (this.audio.score) this.audio.score.theme = mt;
       const n = this.audio.track?.name; if (n) { this.audio.track.name = '_'; this.audio.music(n); } // also swaps the in-match track
     }
+  }
+
+  // in-match track: the player's favourite (exact track) or the arena's track in the current style
+  matchTrack() {
+    const fav = settings.favTrack;
+    return fav && fav !== 'auto' && SCORE[fav] ? '=' + fav : (this.matchCfg?.arena || 'moon');
   }
 
   pickStyle(not) {
@@ -152,8 +163,8 @@ export class Game {
     this.view.cam.mode = 'game';
     this.input.enabled = true;
     settings.lastArena = this.session?.lobby?.arena || cfg.arena; saveSettings();
-    this.arenaTrack = cfg.arena; this.matchCfg = cfg;
-    this.playMusic(cfg.arena);
+    this.matchCfg = cfg; this.arenaTrack = this.matchTrack();
+    this.playMusic(this.arenaTrack);
     this.emit('match', cfg, slot);
   }
 
