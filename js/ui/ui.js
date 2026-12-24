@@ -129,7 +129,8 @@ export class UI {
   requestImmersive() {
     if (!isTouchDevice()) return;
     const el = document.documentElement;
-    if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {});
+    // only where the page may go fullscreen (not inside a frame that forbids it, e.g. an embedded player)
+    if (!document.fullscreenElement && document.fullscreenEnabled && el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {});
     if ('wakeLock' in navigator && !this.wake) navigator.wakeLock.request('screen').then((w) => { this.wake = w; w.addEventListener('release', () => { this.wake = null; }); }).catch(() => {});
   }
   leaveToTitle() { this.sfx('back'); this.game.leave(); this.show('title'); }

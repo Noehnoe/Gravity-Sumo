@@ -108,6 +108,16 @@ async function checkLaunch(browser, html, touch) {
 const html = inlined();
 await step('checkLaunch desktop 1280x720', () => Promise.race([checkLaunch(browser, html, false), new Promise((_, j) => setTimeout(() => j(Error('timeout')), 40000))]));
 await step('checkLaunch touch 390x844', () => Promise.race([checkLaunch(browser, html, true), new Promise((_, j) => setTimeout(() => j(Error('timeout')), 40000))]));
+// Same launch check in a Chromium with NO WebGL at all (no GPU and no software fallback), as on some
+// review machines: the page must not throw; it shows the "needs 3D graphics" notice whose Try again works.
+{
+  const noGL = await chromium.launch({ args: ['--disable-gpu', '--disable-software-rasterizer'] });
+  try {
+    for (const touch of [false, true]) {
+      await step(`checkLaunch without WebGL ${touch ? '390x844' : '1280x720'}`, () => Promise.race([checkLaunch(noGL, html, touch), new Promise((_, j) => setTimeout(() => j(Error('timeout')), 40000))]));
+    }
+  } finally { await noGL.close(); }
+}
 
 // ------------------------------------------------------------------ 3. parity (IU guide v1 checkParity)
 async function checkParity(original, arena) {

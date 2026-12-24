@@ -7,19 +7,31 @@ import { renderPortraits } from './render/portraits.js';
 import { Audio } from './audio/audio.js';
 import { settings } from './core/settings.js';
 
-function fail(msg) {
-  const b = document.getElementById('boot');
-  if (b) b.innerHTML = `<div class="boot-logo">GRAVITY<span>SUMO</span></div><p style="max-width:420px;text-align:center;font:600 18px Rajdhani,system-ui;color:#ffb3c8;padding:0 20px">${msg}</p>`;
+// Gravity Sumo is a 3D game and needs WebGL 2. Without it the page must not crash: it explains what is
+// missing, keeps a working "Try again" (starts the game as soon as 3D works, e.g. after turning hardware
+// acceleration back on) and shows tips. There is no reduced or software renderer: same game everywhere.
+const hasWebGL2 = () => { try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; } };
+
+function noWebGL() {
+  const b = document.getElementById('boot'); if (!b) return;
+  let tips = false;
+  const draw = () => {
+    b.innerHTML = `<div class="boot-logo">GRAVITY<span>SUMO</span></div>
+      <div class="nogl"><p class="nogl-msg">This browser can't start 3D graphics (WebGL&nbsp;2), and Gravity Sumo is a 3D game.</p>
+      <button class="btn primary nogl-retry" data-iu-start>TRY AGAIN</button>
+      <ul class="nogl-tips"${tips ? '' : ' hidden'}><li>Turn on <b>hardware acceleration</b> in your browser settings, then tap Try again.</li>
+        <li>Update your browser: the latest Chrome, Edge, Firefox or Safari all work.</li>
+        <li>On a school computer, ask an adult whether 3D graphics are switched off.</li></ul></div>`;
+    b.querySelector('.nogl-retry').addEventListener('click', () => { if (hasWebGL2()) { b.innerHTML = ''; boot(); } else { tips = true; draw(); } });
+  };
+  draw();
+  document.documentElement.dataset.iuPlaying = 'false';
+  globalThis.IUArenaTest = { state: () => (hasWebGL2() && !b.querySelector('.nogl') ? 'booted' : tips ? 'nowebgl|tips' : 'nowebgl') };
 }
 
-try {
-  const test = document.createElement('canvas').getContext('webgl2');
-  if (!test) throw new Error('webgl2');
-} catch {
-  fail('Your browser or device does not support WebGL 2, which Gravity Sumo needs. Try the latest Chrome, Edge, Firefox or Safari.');
-  throw new Error('No WebGL2');
-}
+if (hasWebGL2()) boot(); else noWebGL();
 
+function boot() {
 // fighter portraits (a second small WebGL renderer) are drawn just after the page has loaded
 if (document.readyState === 'complete') setTimeout(() => renderPortraits(), 1500);
 else addEventListener('load', () => setTimeout(() => renderPortraits(), 1500), { once: true });
@@ -50,3 +62,4 @@ globalThis.IUArenaTest = {
     return [ui.screen || 'boot', game.mode, v ? v.phase + ':r' + v.round : (s?.lobby ? 'slots' + s.lobby.slots.filter((x) => x.kind !== 'empty').length : '-')].join('|');
   },
 };
+}

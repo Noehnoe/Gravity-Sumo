@@ -6,7 +6,7 @@
 - Arena-only differences are behind `ARENA` (`js/core/env.js`) or `globalThis.__GS_ARENA__`. Use the latter where code must disappear from the bundle (workers, fetch, localStorage). Only transport (`js/net/iuNet.js`), storage, preset names and packaging may differ; gameplay must stay identical.
 - Release: `npm run release` builds `arena/` and runs `tools/test-arena.mjs`:
   - package checks (incl. no `src="${…}"`, literal `<input>` attributes, no forms, embeds or navigation)
-  - IU `checkLaunch` at 1280x720 and 390x844
+  - IU `checkLaunch` at 1280x720 and 390x844, also in a browser without WebGL (must show the notice, not throw)
   - parity screenshots plus `checkParity` against the original
   - a real match
   - online play over the LOCAL SIMULATION in `tools/iu-sim.js`
