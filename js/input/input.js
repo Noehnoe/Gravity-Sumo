@@ -1,3 +1,5 @@
+import { settings } from '../core/settings.js';
+import { normCode, MODIFIERS } from '../core/keys.js';
 // Unified local controller: keyboard + gamepad + touch merged into one input sample.
 // Movement is camera-relative (screen up = world -Z when camera yaw is 0).
 export class LocalInput {
@@ -14,29 +16,45 @@ export class LocalInput {
     addEventListener('keydown', (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       this.device = 'kb';
-      // aim mode: a tap of Ctrl on its own toggles it (Ctrl+R, Ctrl+F5, Ctrl+C … never do)
-      if (e.code === 'ControlLeft' || e.code === 'ControlRight') { if (!e.repeat) { this.ctrlDown = true; this.ctrlUsed = false; } }
-      else if (this.ctrlDown) this.ctrlUsed = true;
-      if (!this.keys.has(e.code)) {
-        if (['ShiftLeft', 'ShiftRight', 'KeyK'].includes(e.code)) this.dashCount++;
-        if (['KeyE', 'KeyQ', 'KeyL'].includes(e.code)) this.abilCount++;
-        const em = { Digit1: 1, Digit2: 2, Digit3: 3, Digit4: 4, Numpad1: 1, Numpad2: 2, Numpad3: 3, Numpad4: 4 }[e.code];
-        if (em) this.emote(em);
-        if (['Space', 'KeyJ', 'KeyF'].includes(e.code)) this.pulseLatch = true;
+      const code = normCode(e.code), acts = this.actsOf(code);
+      // aim: a lone modifier key (Ctrl…) toggles only on a clean tap, so Ctrl+R, Ctrl+F5, Ctrl+C … never do
+      if (acts.includes('aim')) {
+        if (!e.repeat) {
+          if (settings.aimStyle === 'hold') this.setAim(true);
+          else if (MODIFIERS.has(code)) { this.aimDown = code; this.aimUsed = false; }
+          else this.setAim(!this.aimMode);
+        }
+      } else if (this.aimDown) this.aimUsed = true;
+      if (!this.keys.has(code)) {
+        if (acts.includes('dash')) this.dashCount++;
+        if (acts.includes('abil')) this.abilCount++;
+        for (let i = 1; i <= 4; i++) if (acts.includes('emote' + i)) this.emote(i);
+        if (acts.includes('pulse')) this.pulseLatch = true;
         for (const f of this.pressedListeners) f(e.code);
       }
-      this.keys.add(e.code);
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      this.keys.add(code);
+      // keep bound keys from scrolling the page or toggling browser features (Space, arrows, '/', Tab …)
+      if (acts.length && !MODIFIERS.has(code) && !e.ctrlKey && !e.metaKey) e.preventDefault();
     });
     addEventListener('keyup', (e) => {
-      this.keys.delete(e.code);
-      if ((e.code === 'ControlLeft' || e.code === 'ControlRight') && this.ctrlDown) {
-        this.ctrlDown = false;
-        if (!this.ctrlUsed) { this.aimMode = !this.aimMode; for (const f of this.aimListeners) f(this.aimMode); }
-      }
+      const code = normCode(e.code);
+      this.keys.delete(code);
+      if (!this.actsOf(code).includes('aim')) return;
+      if (settings.aimStyle === 'hold') { if (!this.held('aim')) this.setAim(false); }
+      else if (this.aimDown === code) { this.aimDown = null; if (!this.aimUsed) this.setAim(!this.aimMode); }
     });
-    addEventListener('blur', () => { this.keys.clear(); this.ctrlDown = false; });
+    addEventListener('blur', () => { this.keys.clear(); this.aimDown = null; if (settings.aimStyle === 'hold') this.setAim(false); });
   }
+  // code -> list of actions, rebuilt whenever settings.keys is replaced (rebinding assigns a new object)
+  actsOf(code) {
+    if (this.kref !== settings.keys) {
+      this.kref = settings.keys; this.kmap = new Map();
+      for (const [act, list] of Object.entries(settings.keys || {})) for (const c of list) if (c) { if (!this.kmap.has(c)) this.kmap.set(c, []); this.kmap.get(c).push(act); }
+    }
+    return this.kmap.get(code) || [];
+  }
+  held(act) { for (const c of (settings.keys?.[act] || [])) if (c && this.keys.has(c)) return true; return false; }
+  setAim(on) { if (on === this.aimMode) return; this.aimMode = on; for (const f of this.aimListeners) f(on); }
   onPress(f) { this.pressedListeners.push(f); }
   onAim(f) { this.aimListeners.push(f); }
   // a tap that starts and ends between two samples must still register
@@ -47,13 +65,13 @@ export class LocalInput {
 
   // aimFn(screenX, screenY) -> world facing angle toward the mouse (or null), used while aim mode is on
   sample(camYaw = 0, aimFn = null) {
-    const k = this.keys;
     let x = 0, y = 0, pulse = false;
-    if (k.has('KeyA') || k.has('ArrowLeft')) x -= 1;
-    if (k.has('KeyD') || k.has('ArrowRight')) x += 1;
-    if (k.has('KeyW') || k.has('ArrowUp')) y -= 1;
-    if (k.has('KeyS') || k.has('ArrowDown')) y += 1;
-    if (k.has('Space') || k.has('KeyJ') || k.has('KeyF')) pulse = true;
+    this.actsOf(''); // refresh the key map if the bindings changed
+    if (this.held('left')) x -= 1;
+    if (this.held('right')) x += 1;
+    if (this.held('up')) y -= 1;
+    if (this.held('down')) y += 1;
+    if (this.held('pulse')) pulse = true;
     if (x && y) { x *= Math.SQRT1_2; y *= Math.SQRT1_2; }
     // gamepads
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];

@@ -17,6 +17,7 @@ import { MUSIC_STYLES, TRACK_GROUPS } from '../audio/music.js';
 import { TouchControls } from '../input/touch.js';
 import { cssHex, isTouchDevice, clamp } from '../core/util.js';
 import { SUDDEN_DEATH } from '../sim/arena.js';
+import { KEY_ACTIONS, defaultKeys, keyLabel, keysLabel, normCode } from '../core/keys.js';
 
 const $ = (root, sel) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -75,6 +76,12 @@ const QUALITY_INFO = {
 
 const EMOTES = ['', '😂', '👋', '😎', '💢'];
 
+// "1–4" for the default emote keys, otherwise each emote's key
+function emoteLabel(K) {
+  const l = [1, 2, 3, 4].map((i) => K['emote' + i][0] || K['emote' + i][1]);
+  return l.join() === 'Digit1,Digit2,Digit3,Digit4' ? '1–4' : l.map(keyLabel).join(' ');
+}
+
 export class UI {
   constructor(game) {
     this.game = game;
@@ -90,7 +97,9 @@ export class UI {
       document.body.classList.toggle('aiming', on);
       const row = this.root.querySelector('[data-ab="aim"]');
       if (row) { row.classList.toggle('on', on); row.querySelector('.ab-cd span').textContent = on ? 'ON' : 'OFF'; }
-      this.toast(on ? '🎯 Aim mode ON: your fighter faces the mouse (tap Ctrl to turn off)' : 'Aim mode OFF: your fighter faces the way you move');
+      const k = keyLabel(settings.keys.aim[0] || settings.keys.aim[1]);
+      if (settings.aimStyle === 'hold') { if (on && !this.aimHintShown) { this.aimHintShown = true; this.toast(`🎯 Aiming while you hold ${k}`); } }
+      else this.toast(on ? `🎯 Aim mode ON: your fighter faces the mouse (press ${k} to turn off)` : 'Aim mode OFF: your fighter faces the way you move');
       this.sfx('click');
     });
     this.bindGame();
@@ -411,8 +420,8 @@ export class UI {
       <div class="ab" data-ab="pulse"><kbd data-k="pulse"></kbd><div class="ab-t"><b>PULSE</b><small>tap push · hold to pull</small></div><div class="ab-cd"><i></i><span></span></div></div>
       <div class="ab" data-ab="dash"><kbd data-k="dash"></kbd><div class="ab-t"><b>DASH</b><small>speed burst · ram</small></div><div class="ab-cd"><i></i><span></span></div></div>
       <div class="ab ab-sig" data-ab="abil"><kbd data-k="abil"></kbd><div class="ab-t"><b>★ ${esc(f.ability)}</b><small>${esc(f.abilityText)}</small></div><div class="ab-cd"><i></i><span></span></div></div>
-      <div class="ab ab-aim ${this.game.input.aimMode ? 'on' : ''}" data-ab="aim"><kbd>CTRL</kbd><div class="ab-t"><b>AIM</b><small>face the mouse · tap to toggle</small></div><div class="ab-cd"><span>${this.game.input.aimMode ? 'ON' : 'OFF'}</span></div></div>
-      <div class="ab ab-emo"><kbd>1–4</kbd><div class="ab-t"><b>EMOTE</b><small>😂 👋 😎 💢</small></div></div>
+      <div class="ab ab-aim ${this.game.input.aimMode ? 'on' : ''}" data-ab="aim"><kbd data-k="aim"></kbd><div class="ab-t"><b>AIM</b><small class="aim-how"></small></div><div class="ab-cd"><span>${this.game.input.aimMode ? 'ON' : 'OFF'}</span></div></div>
+      <div class="ab ab-emo"><kbd data-k="emote"></kbd><div class="ab-t"><b>EMOTE</b><small>😂 👋 😎 💢</small></div></div>
       <div class="ab ab-pu" data-ab="pu"><kbd class="pu">⚡</kbd><div class="ab-t"><b></b><small></small></div><div class="ab-cd"><i></i><span></span></div></div>`;
     this.abState = {};
     // first match of the session: point out the signature move once the fight starts
@@ -457,9 +466,11 @@ export class UI {
     const A = this.hq(this.root, '[data-scr="hud"] .abil'); if (!A.firstElementChild) return;
     const st = this.abState || (this.abState = {});
     const pad = this.game.input.device === 'pad';
-    const keys = pad ? { pulse: 'A', dash: 'B', abil: 'X / Y' } : { pulse: 'SPACE', dash: 'SHIFT', abil: 'E' };
-    const set = (el, prop, val) => { if (el[prop] !== val) el[prop] = val; };
-    for (const k of ['pulse', 'dash', 'abil']) set(A.querySelector(`kbd[data-k="${k}"]`), 'textContent', keys[k]);
+    const K = settings.keys, one = (a) => keyLabel(K[a][0] || K[a][1]);
+    const keys = pad ? { pulse: 'A', dash: 'B', abil: 'X / Y', aim: one('aim'), emote: emoteLabel(K) } : { pulse: one('pulse'), dash: one('dash'), abil: one('abil'), aim: one('aim'), emote: emoteLabel(K) };
+    const set = (el, prop, val) => { if (el && el[prop] !== val) el[prop] = val; };
+    for (const k of ['pulse', 'dash', 'abil', 'aim', 'emote']) set(A.querySelector(`kbd[data-k="${k}"]`), 'textContent', keys[k]);
+    set(A.querySelector('.aim-how'), 'textContent', settings.aimStyle === 'hold' ? 'face the mouse · hold' : 'face the mouse · tap to toggle');
     const row = (name, cd, max, extra) => {
       const r = A.querySelector(`[data-ab="${name}"]`);
       const ready = cd <= 0.001;
@@ -623,17 +634,34 @@ export class UI {
       else if (a === 'resume') this.closeModals();
       else if (a === 'quit') { this.closeModals(); this.leaveToTitle(); }
       else if (a === 'psettings') this.openSettings();
+      else if (a === 'keyreset') { this.binding = null; settings.keys = defaultKeys(); saveSettings(); this.paintControls(); this.paintKeyHints(); this.toast('Controls reset to default'); }
       else if (a === 'phelp') this.openModal('help');
       else if (a === 'name-ok') this.saveName();
       else if (a === 'name-rnd') { $(this.root, '.modal-name input').value = randomName(); }
     });
     $(this.root, '.modal-name input').addEventListener('keydown', (e) => { if (e.code === 'Enter') this.saveName(); });
     const S = $(this.root, '.modal-settings');
+    S.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-bind]'); if (!b) return;
+      const [act, i] = b.dataset.bind.split(':');
+      this.binding = this.binding && this.binding.act === act && this.binding.i === +i ? null : { act, i: +i };
+      this.sfx('click'); this.paintControls();
+    });
+    // while waiting for a key, swallow it before the game or the menus see it
+    addEventListener('keydown', (e) => {
+      if (!this.binding) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (e.repeat) return;
+      if (e.code === 'Escape') { this.binding = null; this.paintControls(); return; }
+      if (e.code === 'Backspace' || e.code === 'Delete') { this.bindKey(''); return; }
+      this.bindKey(normCode(e.code)); this.sfx('tick');
+    }, true);
     S.addEventListener('input', (e) => {
       const k = e.target.dataset.k; if (!k) return;
       settings[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'range' ? +e.target.value : e.target.value;
       if (k === 'quality') { const d = QUALITY_INFO[settings.quality]; this.setQualityHint(); if (d) this.toast(`Graphics: ${d}`); }
       if (k === 'rounds') settings.rounds = +settings.rounds;
+      if (k === 'aimStyle') this.game.input.setAim(false);
       saveSettings(); this.game.applySettings();
       if (e.target.type === 'range') this.sfx('tick');
     });
@@ -649,9 +677,34 @@ export class UI {
     $(this.root, `.modal-${name}`).classList.add('on'); this.modalOpen = name;
     if (name === 'pause' && this.game.session?.offline) this.game.session.paused = true;
     if (name === 'pause') this.game.audio?.muffle(true);
+    if (name === 'help') this.paintKeyHints();
+  }
+  paintKeyHints() {
+    const K = settings.keys;
+    const move = [0, 1].map((i) => ['up', 'left', 'down', 'right'].map((a) => K[a][i])).filter((l) => l.some(Boolean))
+      .map((l) => (l.join() === 'KeyW,KeyA,KeyS,KeyD' ? 'WASD' : l.join() === 'ArrowUp,ArrowLeft,ArrowDown,ArrowRight' ? 'arrows' : l.map(keyLabel).join(''))).join(' · ');
+    for (const el of this.root.querySelectorAll('[data-kh]')) { const a = el.dataset.kh; el.textContent = a === 'move' ? move || '—' : keysLabel(K[a]); }
+  }
+  // Settings → Controls: one row per action with two key buttons
+  paintControls() {
+    const box = $(this.root, '.controls'); if (!box) return;
+    for (const b of box.querySelectorAll('[data-bind]')) {
+      const [act, i] = b.dataset.bind.split(':');
+      const wait = this.binding && this.binding.act === act && this.binding.i === +i;
+      b.textContent = wait ? 'press a key…' : keyLabel(settings.keys[act][+i]);
+      b.classList.toggle('wait', !!wait); b.classList.toggle('empty', !wait && !settings.keys[act][+i]);
+    }
+  }
+  bindKey(code) {
+    const { act, i } = this.binding; this.binding = null;
+    const K = {}; for (const [a] of KEY_ACTIONS) K[a] = [...settings.keys[a]];
+    if (code) { for (const a in K) K[a] = K[a].map((c) => (c === code ? '' : c)); } // a key does only one thing
+    K[act][i] = code;
+    settings.keys = K; saveSettings(); this.paintControls(); this.paintKeyHints();
   }
   closeModals(silent) {
     for (const m of this.root.querySelectorAll('.modal.on')) m.classList.remove('on');
+    this.binding = null;
     if (this.game.session) this.game.session.paused = false;
     this.game.audio?.muffle(false);
     this.modalOpen = null;
@@ -668,6 +721,7 @@ export class UI {
       if (el.type === 'checkbox') el.checked = !!settings[k]; else el.value = settings[k];
     }
     this.setQualityHint();
+    this.binding = null; this.paintControls();
     this.openModal('settings');
   }
 
@@ -804,6 +858,10 @@ const TEMPLATE = /* html */`
   <label class="set"><span>Sound effects</span><input type="range" min="0" max="1" step="0.05" data-k="sfx"></label>
   <label class="set"><span>Screen shake</span><input type="checkbox" data-k="shake"><i class="tog"></i></label>
   <label class="set"><span>New bot difficulty</span><select data-k="botLevel"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
+  <h3 class="set-h">CONTROLS <small>keyboard · click a key, then press the new one (Esc cancels, Backspace clears)</small></h3>
+  <label class="set"><span>Aim style<small class="set-sub">How the aim key works</small></span><select data-k="aimStyle"><option value="toggle">Tap to toggle</option><option value="hold">Hold to aim</option></select></label>
+  <div class="controls">${KEY_ACTIONS.map(([a, n]) => `<div class="krow"><span>${n}</span><button class="kb" data-bind="${a}:0"></button><button class="kb" data-bind="${a}:1"></button></div>`).join('')}</div>
+  <button class="btn btn-keyreset" data-m="keyreset">Reset controls</button>
   <p class="fine">Gravity Sumo · made for IU Arena · Three.js + PeerJS</p>
 </div></div>
 
@@ -812,10 +870,10 @@ const TEMPLATE = /* html */`
   <h2>HOW TO PLAY</h2>
   <p class="goal">Be the last one standing on the planet. Win rounds to win the match. The arena <b>shrinks</b> — and at 0:00 it's <b>sudden death</b>.</p>
   <div class="steps">
-    <div class="step"><div class="ico i-move"></div><b>MOVE</b><span>Left stick · WASD · arrows</span></div>
-    <div class="step"><div class="ico i-pulse"></div><b>PULSE</b><span><em>Tap</em> to blast rivals away.<br><em>Hold</em> to pull them in, release for a mega-blast.</span><small>Space / J · gamepad A · PULSE button</small></div>
-    <div class="step"><div class="ico i-dash"></div><b>DASH</b><span>Burst forward to ram or dodge.</span><small>Shift / K · gamepad B · DASH button</small></div>
-    <div class="step"><div class="ico i-abil"></div><b>ABILITY</b><span>Every fighter has one unique <em>signature move</em>.</span><small>E / Q · gamepad X or Y · ★ button</small></div>
+    <div class="step"><div class="ico i-move"></div><b>MOVE</b><span>Left stick · <em class="kh" data-kh="move"></em></span></div>
+    <div class="step"><div class="ico i-pulse"></div><b>PULSE</b><span><em>Tap</em> to blast rivals away.<br><em>Hold</em> to pull them in, release for a mega-blast.</span><small><em class="kh" data-kh="pulse"></em> · gamepad A · PULSE button</small></div>
+    <div class="step"><div class="ico i-dash"></div><b>DASH</b><span>Burst forward to ram or dodge.</span><small><em class="kh" data-kh="dash"></em> · gamepad B · DASH button</small></div>
+    <div class="step"><div class="ico i-abil"></div><b>ABILITY</b><span>Every fighter has one unique <em>signature move</em>.</span><small><em class="kh" data-kh="abil"></em> · gamepad X or Y · ★ button</small></div>
   </div>
   <div class="pus">${Object.entries(PU_INFO).map(([k, [n, d, c]]) => `<div class="pu" style="--c:${c}"><i></i><b>${n}</b><span>${d}</span></div>`).join('')}</div>
   <p class="fine">All fighters share the same stats — only their signature ability differs. Check them in the lobby. Bump into rivals while dashing for a big hit!</p>

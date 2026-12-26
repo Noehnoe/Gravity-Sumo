@@ -19,6 +19,10 @@ Knock your friends off a shrinking planet. The last one standing wins the round.
 | Pulse: tap to push, hold to pull, release to blast | Space / J | A | PULSE |
 | Dash | Shift / K | B | DASH |
 | Signature ability | E / Q | X / Y | ★ |
+| Aim (face the mouse) | Ctrl (R on a Mac) | | |
+| Emotes | 1–4 | | |
+
+Every keyboard key can be changed in **Settings → Controls** (click a key, press the new one; Esc cancels, Backspace clears). **Aim style** picks *Tap to toggle* or *Hold to aim*.
 
 The arena shrinks during each round. When the timer hits 0:00, it's **sudden death**.
 

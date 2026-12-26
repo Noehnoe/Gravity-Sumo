@@ -471,3 +471,22 @@ body.aiming[data-screen="hud"] canvas { cursor: crosshair; }
 .room-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .pub-chip.on { border-color: rgba(46, 242, 255, .7); background: linear-gradient(135deg, rgba(46, 242, 255, .3), rgba(166, 77, 255, .3)); box-shadow: 0 0 16px rgba(46, 242, 255, .35); }
 .pub-chip[disabled] { opacity: .45; cursor: not-allowed; }
+
+/* Settings → Controls (rebindable keys) */
+.set-h { margin: 14px 0 0; font: 700 15px var(--title); letter-spacing: .14em; color: #fff; }
+.set-h small { display: block; margin-top: 4px; font: 500 12px var(--body); letter-spacing: 0; opacity: .6; }
+.controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 18px; }
+.krow { display: grid; grid-template-columns: minmax(0, 1fr) 82px 82px; align-items: center; gap: 6px; padding: 5px 2px; border-bottom: 1px solid rgba(255, 255, 255, .07); font-weight: 700; font-size: 14px; }
+.krow span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kb { padding: 7px 4px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, .2); border-bottom-width: 3px; background: #170b33; color: #fff; font: 700 12px var(--title); letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .1s; }
+.kb:hover { border-color: var(--cyan); }
+.kb:active { transform: translateY(1px); }
+.kb.empty { opacity: .45; }
+.kb.wait { border-color: var(--pink); color: var(--pink); box-shadow: 0 0 14px rgba(255, 63, 164, .45); animation: kbwait 1s ease-in-out infinite; font-size: 10px; }
+@keyframes kbwait { 50% { box-shadow: 0 0 4px rgba(255, 63, 164, .2); } }
+.btn-keyreset { align-self: center; margin-top: 4px; }
+.kh { font-style: normal; }
+@media (max-width: 620px) { .controls { grid-template-columns: 1fr; } }
+/* long modals (Settings, How to play): the overlay scrolls, not the panel, so the neon rim wraps the whole card */
+.modal { overflow-y: auto; overscroll-behavior: contain; }
+.modal .mpanel { max-height: none; overflow: visible; margin: auto; flex-shrink: 0; }

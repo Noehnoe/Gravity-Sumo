@@ -2,6 +2,7 @@
 // Outside Arena they live in localStorage; in the IU Arena build they go to IUArena.storage
 // (the player's own IU save), with an in-memory fallback in previews where IUArena is absent.
 import { ARENA, iu } from './env.js';
+import { defaultKeys, sanitizeKeys } from './keys.js';
 const NAMES = ['NEBULA', 'QUASAR', 'COMET', 'PULSAR', 'ZENITH', 'ORION', 'VEGA', 'LYRA', 'NOVA', 'ASTRO', 'PIXEL', 'BLITZ', 'MOCHI', 'TOFU', 'BOBA'];
 export function isPresetName(n) { return typeof n === 'string' && new RegExp(`^(${NAMES.join('|')})[1-9][0-9]$`).test(n); }
 const KEY = 'gravsumo.settings.v1';
@@ -17,13 +18,16 @@ const store = globalThis.__GS_ARENA__ ? {
 const DEFAULTS = {
   name: '', fighter: 'orbit', quality: 'auto', autoQuality: null, shake: true,
   master: 0.8, music: 0.55, sfx: 0.9, rounds: 5, botLevel: 'normal', lastArena: 'moon', seenHelp: false, musicTheme: 'christmas', casualMusic: true, favTrack: 'auto',
+  keys: defaultKeys(), aimStyle: 'toggle',
 };
 export const settings = { ...DEFAULTS };
 // only known keys with the right type are taken from a save (guards against old or damaged data)
 function applySaved(raw) {
   let o = null; try { o = JSON.parse(raw || '{}'); } catch { return; }
   if (!o || typeof o !== 'object') return;
-  for (const k in DEFAULTS) if (k in o && (typeof o[k] === typeof DEFAULTS[k] || (DEFAULTS[k] === null && typeof o[k] === 'string') || (k === 'name' && typeof o[k] === 'string'))) settings[k] = o[k];
+  for (const k in DEFAULTS) if (k !== 'keys' && k in o && (typeof o[k] === typeof DEFAULTS[k] || (DEFAULTS[k] === null && typeof o[k] === 'string') || (k === 'name' && typeof o[k] === 'string'))) settings[k] = o[k];
+  if ('keys' in o) settings.keys = sanitizeKeys(o.keys);
+  if (settings.aimStyle !== 'hold') settings.aimStyle = 'toggle';
   if (ARENA && !isPresetName(settings.name)) settings.name = '';
 }
 let loaded = null;
