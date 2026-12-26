@@ -332,10 +332,10 @@ export class World {
       for (const q of this.players) {
         if (q === p || q.state !== 'alive') continue;
         const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz) || 0.001;
-        if (d > p.st.radius + q.st.radius + 0.9) continue;
+        if (d > p.st.radius + q.st.radius + 0.5) continue;
         if (this.time < (p.zapT[q.slot] || 0)) continue;
-        p.zapT[q.slot] = this.time + 0.55;
-        this.knock(p, q, dx / d, dz / d, 15, 0.4, 'zap');
+        p.zapT[q.slot] = this.time + 0.8;
+        this.knock(p, q, dx / d, dz / d, 11, 0.08, 'zap'); // only a flinch: victims can always steer back
       }
     }
   }

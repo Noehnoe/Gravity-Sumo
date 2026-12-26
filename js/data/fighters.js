@@ -62,7 +62,7 @@ export const FIGHTERS = [
   {
     id: 'flare', name: 'FLARE', title: 'Solar Jellyfish',
     blurb: 'Drifts on solar wind and stings with plasma. Charges up in a heartbeat.',
-    ability: 'STATIC FIELD', abilityText: "Crackle with plasma for a few seconds: move faster and zap anyone you touch.", abilityCd: 9,
+    ability: 'STATIC FIELD', abilityText: "Crackle with plasma for a few seconds: move faster and zap anyone you touch.", abilityCd: 11,
     color: 0xff3fa4, color2: 0x5a0b46, glow: 0xff9bd6,
     mod: {},
     stats: { weight: 3, speed: 3, power: 3, reach: 3, control: 3 },

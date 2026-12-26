@@ -101,6 +101,9 @@ export class HostSession extends Emitter {
   // WebRTC can take 10s+ to notice a vanished peer; clients ping every second, so 4s of silence = gone
   checkTimeouts() {
     const now = performance.now();
+    // the host page itself was frozen: guests' pings are still queued, so give everyone a fresh start
+    if (now - (this.lastCheck ?? now) > 2500) for (const id of this.lastSeen.keys()) this.lastSeen.set(id, now);
+    this.lastCheck = now;
     for (const [id, t] of this.lastSeen) {
       if (now - t > 4000) { this.lastSeen.delete(id); try { this.net?.conns.get(id)?.close(); } catch { /* */ } this.onLeave(id); }
     }
@@ -263,9 +266,15 @@ export class ClientSession extends Emitter {
     this.emit('status', 'connecting');
     if (pub) this.net.connectPublic(); else this.net.connect(this.code);
     this.lastHeard = performance.now();
+    this.lastTick = performance.now();
     this.pingTimer = setInterval(() => {
-      this.net.send({ t: 'ping', c: performance.now() });
-      if (this.state !== 'connecting' && performance.now() - this.lastHeard > 5000 && !this.closed) { this.emit('error', this.byeReason || 'Lost connection to the host.'); this.close(); }
+      const now = performance.now();
+      // this page itself was frozen (busy start-up, hidden tab, slow phone): the host's messages are still
+      // queued, so don't blame the host; restart the silence clock
+      if (now - this.lastTick > 2500) this.lastHeard = now;
+      this.lastTick = now;
+      this.net.send({ t: 'ping', c: now });
+      if (this.state !== 'connecting' && now - this.lastHeard > 5000 && !this.closed) { this.emit('error', this.byeReason || 'Lost connection to the host.'); this.close(); }
     }, 1000);
   }
 

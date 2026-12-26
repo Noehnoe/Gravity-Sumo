@@ -18,20 +18,21 @@ const pack = (m) => JSON.stringify(m);
 const sid = () => Math.random().toString(36).slice(2, 10);
 
 // IU listeners are registered once; each room attempt swaps in its own callbacks.
-let cur = null, hooked = false;
+let cur = null, hooked = false, leftAt = -1e9;
 function enterRoom(opts, onRoom, onOffline, onError) {
   const a = iu();
   cur = { onRoom, onOffline, onError };
   if (!hooked) {
     hooked = true;
     a.on?.('room', (r) => cur?.onRoom(r));
-    a.on?.('offline', () => cur?.onOffline());
+    // IU reports 'offline' after we leave a room on purpose (e.g. switching Private -> Public): not a lost connection
+    a.on?.('offline', () => { if (performance.now() - leftAt > 4000) cur?.onOffline(); });
     a.on?.('roomError', (e) => cur?.onError(e));
   }
   a.join(opts);
 }
 function leaveRoom() {
-  cur = null;
+  cur = null; leftAt = performance.now();
   try { iu()?.leave?.(); } catch { /* already gone */ }
 }
 
@@ -68,7 +69,12 @@ export class IUHost {
       peer.on('open', () => { if (peerOpen) { this.emit('warn', null); return; } peerOpen = true; this.emit('open', this.code, pub); });
       peer.on('connection', (conn) => this.accept(conn));
       peer.on('error', (err) => { if (peerOpen) this.emit('warn', 'Connection hiccup. Reconnecting…'); else this.emit('error', err?.message || 'Connection error'); });
-    }, () => { if (opened) this.emit('warn', 'Lost connection to IU Arena. Reconnecting…'); else this.emit('error', 'Lost connection to IU Arena. Try again.'); },
+    }, () => {
+      if (attempt !== this.attempt) return;
+      if (opened) { this.emit('warn', 'Lost connection to IU Arena. Reconnecting…'); return; }
+      // not in the room yet: IU reconnects by itself, so give it a moment before giving up
+      clearTimeout(this.offT); this.offT = setTimeout(() => { if (!opened && attempt === this.attempt && !this.closed) this.emit('error', 'Lost connection to IU Arena. Try again.'); }, 10000);
+    },
     (e) => this.emit('error', e?.code === 4013 ? 'This room could not be opened. Try again.' : 'Could not open a room. Try again.'));
   }
 

@@ -60,10 +60,18 @@ export class GameView {
   }
 
   // Page finished loading: the work held back so the page loads fast (nothing is drawn before this)
+  // Runs a moment AFTER the load event (not inside it), in separate tasks, so the page reports "loaded"
+  // straight away and a first click or tap is handled in between (the env map + shader warm-up can take
+  // seconds on a cold start).
   bootReady() {
-    this.bootDefer = false;
-    if (this.envPending) { this.envPending = false; this.buildEnv(); }
-    if (this.prewarmPending) { this.prewarmPending = false; this.prewarm(true); }
+    setTimeout(() => {
+      if (this.envPending) { this.envPending = false; this.buildEnv(); }
+      setTimeout(() => {
+        if (this.envPending) { this.envPending = false; this.buildEnv(); }
+        this.bootDefer = false;
+        if (this.prewarmPending) { this.prewarmPending = false; this.prewarm(true); }
+      }, 0);
+    }, 250);
   }
 
   buildEnv() {

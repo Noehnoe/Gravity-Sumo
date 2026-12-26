@@ -12,7 +12,7 @@ export const BLINK_DIST = 4.6;
 export const SLAM_TIME = 0.42;    // Bulwark hop before the quake lands
 export const GUARD_TIME = 1.1;    // Bulwark is immovable after landing
 export const RUSH_TIME = 0.36, RUSH_SPEED = 27; // Zip comet rush
-export const AURA_TIME = 2.8;     // Flare static field
+export const AURA_TIME = 2.0;     // Flare static field
 export const WARP_TIME = 0.5;     // Orbit warp wind-up (visible, rivals can step out of range; a hit cancels it)
 export const PHASE_TIME = 1.6;    // Wisp phase shift
 export const FROST_TIME = 1.6;    // Frostbite: how long a frozen rival slides without grip
@@ -141,9 +141,9 @@ export function stepMotion(p, inp, dt, A, S, frozen = false) {
   const ghost = phasing(p), frost = p.frostT > 0, slow = p.slowT > 0;
 
   // --- Control acceleration (cannot push you past max speed, but knockback can)
-  const ctrl = (p.stunT > 0 ? 0.25 : 1) * (slamming ? 0.2 : 1) * (aura ? 1.3 : 1) * (warping ? 0.3 : 1) * (frost ? 0.12 : 1) * (slow ? 0.5 : 1) * (ghost ? 1.15 : 1);
+  const ctrl = (p.stunT > 0 ? 0.25 : 1) * (slamming ? 0.2 : 1) * (aura ? 1.15 : 1) * (warping ? 0.3 : 1) * (frost ? 0.12 : 1) * (slow ? 0.5 : 1) * (ghost ? 1.15 : 1);
   const accel = st.accel * A.accelMul * (p.charging ? 0.42 : 1) * (p.heavyT > 0 ? 0.75 : 1) * ctrl;
-  const maxS = st.maxSpeed * (p.charging ? 0.5 : 1) * (A.accelMul < 1 ? 1.25 : 1) * (aura ? 1.3 : 1) * (slow ? 0.45 : 1) * (ghost ? 1.15 : 1);
+  const maxS = st.maxSpeed * (p.charging ? 0.5 : 1) * (A.accelMul < 1 ? 1.25 : 1) * (aura ? 1.15 : 1) * (slow ? 0.45 : 1) * (ghost ? 1.15 : 1);
   const sp0 = Math.hypot(p.vx, p.vz);
   let nvx = p.vx + mx * accel * dt, nvz = p.vz + mz * accel * dt;
   const sp1 = Math.hypot(nvx, nvz);

@@ -55,7 +55,8 @@
         emit('room', { self: player, players: all.map((x) => ({ id: x.id })), host: all[0].id, mode: opts.mode, limit: opts.limit });
       }, 120);
     },
-    leave() { room = null; roll = null; for (const p of peers.values()) p.destroy(); },
+    // like the live service: leaving a room is followed by an 'offline' event a moment later
+    leave() { room = null; roll = null; for (const p of peers.values()) p.destroy(); setTimeout(() => emit('offline'), 40); },
     Peer: SimPeer,
   };
 })();
