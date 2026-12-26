@@ -13,7 +13,7 @@ const normalizeCode = ARENA ? normalizeIUCode : lanCode;
 const CODE_LEN = ARENA ? 12 : 4;
 const codeBoxes = () => Array.from({ length: CODE_LEN }, (_, i) => `<span class="code-box${ARENA && i % 4 === 3 && i < CODE_LEN - 1 ? ' gap' : ''}"></span>`).join('');
 import { portrait, portraitSlot, paintPortraits } from '../render/portraits.js';
-import { MUSIC_STYLES, BATTLE_TRACKS } from '../audio/music.js';
+import { MUSIC_STYLES, TRACK_GROUPS } from '../audio/music.js';
 import { TouchControls } from '../input/touch.js';
 import { cssHex, isTouchDevice, clamp } from '../core/util.js';
 import { SUDDEN_DEATH } from '../sim/arena.js';
@@ -798,7 +798,7 @@ const TEMPLATE = /* html */`
   <label class="set"><span>Graphics<small class="set-sub q-hint"></small></span><select data-k="quality"><option value="auto">Auto (recommended)</option><option value="low">Low — battery saver</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
   <label class="set"><span>Master volume</span><input type="range" min="0" max="1" step="0.05" data-k="master"></label>
   <label class="set"><span>Music</span><select data-k="musicTheme">${Object.entries(MUSIC_STYLES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}<option value="random">🎲 Random (new every time)</option></select></label>
-  <label class="set"><span>Match music<small class="set-sub">Play one favourite track in every match</small></span><select data-k="favTrack"><option value="auto">Auto (by arena &amp; style)</option>${BATTLE_TRACKS.map(([id, name, st]) => `<option value="${id}">${name} · ${MUSIC_STYLES[st].label.replace(/^\S+\s/, '')}</option>`).join('')}</select></label>
+  <label class="set"><span>Match music<small class="set-sub">Play one favourite track in every match</small></span><select data-k="favTrack"><option value="auto">Auto (by arena &amp; style)</option>${TRACK_GROUPS.map((g) => `<optgroup label="${g.label}">${g.tracks.map(([id, where]) => `<option value="${id}">${g.label.replace(/^\S+\s/, '')} · ${where}</option>`).join('')}</optgroup>`).join('')}</select></label>
   <label class="set"><span>Casual music<small class="set-sub">Untick for hype mode: funk grooves &amp; beat drops in matches</small></span><input type="checkbox" data-k="casualMusic"><i class="tog"></i></label>
   <label class="set"><span>Music volume</span><input type="range" min="0" max="1" step="0.05" data-k="music"></label>
   <label class="set"><span>Sound effects</span><input type="range" min="0" max="1" step="0.05" data-k="sfx"></label>

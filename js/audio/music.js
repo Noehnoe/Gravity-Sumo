@@ -648,6 +648,12 @@ export const BATTLE_TRACKS = [
   ['lDragon', 'Dragon Dance', 'lunar'], ['lFire', 'Firecracker', 'lunar'],
   ['cBoss', 'Boss Stage', 'arcade'], ['cTurbo', 'Turbo Level', 'arcade'],
 ];
+// Settings -> Match music, grouped by style and named by where each track normally plays
+export const TRACK_GROUPS = Object.entries(MUSIC_STYLES).map(([st, x]) => {
+  const fights = BATTLE_TRACKS.filter((t) => t[2] === st);
+  return { style: st, label: x.label, tracks: [[x.menu || 'menu', 'Menu'], [x.lobby || 'lobby', 'Lobby'],
+    ...fights.map(([id], i) => [id, fights.length > 1 ? `In-game ${i + 1}` : 'In-game'])] };
+});
 // which style's percussion layer belongs to a track (a favourite track keeps its own colour)
 const TRACK_STYLE = Object.fromEntries([...BATTLE_TRACKS.map(([id, , st]) => [id, st]),
   ...Object.entries(MUSIC_STYLES).flatMap(([st, x]) => [x.menu, x.lobby].filter(Boolean).map((id) => [id, st]))]);
