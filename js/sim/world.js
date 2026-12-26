@@ -9,6 +9,26 @@ export const DT = 1 / 60;
 export const INTRO_TIME = 3.4;
 export const ROUND_END_TIME = 3.6;
 export const POWERUPS = ['heavy', 'blink', 'blackhole', 'overcharge', 'shield'];
+export const REACH = { beam: 9.5, sing: 4.2, frost: 4.6, meteor: 5.2, spore: 2.4 };
+// The cast event of abilities that don't depend on who is hit, so a guest can show its own cast at once
+// (the host's copy of the same event is then skipped). Orbit's swap and Magnus's tether need the host.
+export function castEvent(p) {
+  const fx = Math.cos(p.face), fz = Math.sin(p.face), b = { type: 'abil', s: p.slot, x: p.x, z: p.z, f: p.face };
+  switch (p.fighter) {
+    case 'bulwark': return { ...b, k: 'leap' };
+    case 'zip': return { ...b, k: 'rush' };
+    case 'flare': return { ...b, k: 'aura' };
+    case 'nova': return { ...b, k: 'beam', r: REACH.beam };
+    case 'vortex': return { ...b, k: 'sing', tx: p.x + fx * REACH.sing, tz: p.z + fz * REACH.sing };
+    case 'frostbite': return { ...b, k: 'frost', r: REACH.frost + p.st.radius };
+    case 'wisp': return { ...b, k: 'phase' };
+    case 'starfall': return { ...b, k: 'meteorCall', tx: p.x + fx * REACH.meteor, tz: p.z + fz * REACH.meteor };
+    case 'mossy': return { ...b, k: 'spore', tx: p.x + fx * REACH.spore, tz: p.z + fz * REACH.spore };
+    case 'ringo': return { ...b, k: 'toss' };
+    default: return null;
+  }
+}
+export const LOCAL_CAST = new Set(['leap', 'rush', 'aura', 'beam', 'sing', 'frost', 'phase', 'meteorCall', 'spore', 'toss']);
 const KO_CREDIT_WINDOW = 5;
 
 export class World {
@@ -173,7 +193,7 @@ export class World {
       case 'zip': p.rushHit = {}; this.emit('abil', { k: 'rush', ...base }); break;
       case 'flare': p.zapT = {}; this.emit('abil', { k: 'aura', ...base }); break;
       case 'nova': { // long narrow beam
-        const range = 9.5, cosA = Math.cos(0.42);
+        const range = REACH.beam, cosA = Math.cos(0.42);
         this.emit('abil', { k: 'beam', ...base, r: range });
         for (const q of this.players) {
           if (q === p || q.state !== 'alive') continue;
@@ -185,7 +205,7 @@ export class World {
         break;
       }
       case 'vortex': { // thrown singularity: pulls for 2 s, then detonates
-        const x = p.x + fx * 4.2, z = p.z + fz * 4.2;
+        const x = p.x + fx * REACH.sing, z = p.z + fz * REACH.sing;
         this.wells.push({ x, z, t: 2.0, r: 6.5, owner: p.slot, pull: 34, boom: true });
         this.emit('abil', { k: 'sing', ...base, tx: x, tz: z });
         break;
@@ -208,7 +228,7 @@ export class World {
         break;
       }
       case 'frostbite': { // frost nova: rivals close by lose their grip and slide
-        const R = 4.6;
+        const R = REACH.frost;
         this.emit('abil', { k: 'frost', ...base, r: R + p.st.radius });
         for (const q of this.players) {
           if (q === p || q.state !== 'alive' || phasing(q)) continue;
@@ -235,13 +255,13 @@ export class World {
       }
       case 'wisp': this.emit('abil', { k: 'phase', ...base }); break;
       case 'starfall': { // a meteor lands on the marked spot a second later
-        const x = p.x + fx * 5.2, z = p.z + fz * 5.2;
+        const x = p.x + fx * REACH.meteor, z = p.z + fz * REACH.meteor;
         this.objs.push({ id: this.objId++, k: 'meteor', x, z, t: 1.0, r: 2.9, owner: p.slot });
         this.emit('abil', { k: 'meteorCall', ...base, tx: x, tz: z });
         break;
       }
       case 'mossy': { // sticky spore cloud just ahead
-        const x = p.x + fx * 2.4, z = p.z + fz * 2.4;
+        const x = p.x + fx * REACH.spore, z = p.z + fz * REACH.spore;
         this.objs.push({ id: this.objId++, k: 'spore', x, z, t: 3.6, r: 3.3, owner: p.slot });
         this.emit('abil', { k: 'spore', ...base, tx: x, tz: z });
         break;

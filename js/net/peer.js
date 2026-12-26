@@ -47,7 +47,9 @@ function friendlyError(err) {
 
 export class NetHost {
   constructor() {
-    this.conns = new Map(); // peerId -> conn
+    this.conns = new Map(); // peerId -> conn (reliable, ordered: lobby, chat-like messages, fallback)
+    this.fast = new Map();  // peerId -> conn (unreliable, unordered: snapshots + inputs, never waits for a lost packet)
+    this.lossy = true;      // snapshots may arrive out of order (late ones are skipped): the session repeats recent events in each one
     this.handlers = {};
     this.code = null; this.peer = null; this.tries = 0;
   }
@@ -89,9 +91,16 @@ export class NetHost {
   }
 
   accept(conn) {
+    if (conn.metadata?.fast) { // a guest's second, fast channel: same player, not a new join
+      conn.on('open', () => this.fast.set(conn.peer, conn));
+      conn.on('data', (msg) => this.emit('data', conn.peer, msg));
+      const gone = () => { if (this.fast.get(conn.peer) === conn) this.fast.delete(conn.peer); };
+      conn.on('close', gone); conn.on('error', gone);
+      return;
+    }
     conn.on('open', () => { this.conns.set(conn.peer, conn); this.emit('join', conn.peer); });
     conn.on('data', (msg) => this.emit('data', conn.peer, msg));
-    const drop = () => { if (this.conns.get(conn.peer) === conn) { this.conns.delete(conn.peer); this.emit('leave', conn.peer); } };
+    const drop = () => { if (this.conns.get(conn.peer) === conn) { this.conns.delete(conn.peer); try { this.fast.get(conn.peer)?.close(); } catch { /* */ } this.fast.delete(conn.peer); this.emit('leave', conn.peer); } };
     conn.on('close', drop); conn.on('error', drop);
   }
 
@@ -127,11 +136,12 @@ export class NetHost {
 
   send(id, msg) { const c = this.conns.get(id); if (c && c.open) { try { c.send(msg); } catch { /* channel closing */ } } }
   broadcast(msg) { for (const c of this.conns.values()) if (c.open) { try { c.send(msg); } catch { /* ignore */ } } }
+  broadcastFast(msg) { for (const [id, c] of this.conns) { const f = this.fast.get(id), ch = f && f.open ? f : c; if (ch.open) { try { ch.send(msg); } catch { /* ignore */ } } } }
   kick(id) { const c = this.conns.get(id); if (c) { this.send(id, { t: 'bye', reason: 'kicked' }); setTimeout(() => c.close(), 100); } }
   close() {
     this.closed = true; clearTimeout(this.retryT); this.setPublic(false);
     this.broadcast({ t: 'bye', reason: 'host-left' });
-    setTimeout(() => { for (const c of this.conns.values()) c.close(); this.peer?.destroy(); }, 150);
+    setTimeout(() => { for (const c of this.fast.values()) { try { c.close(); } catch { /* */ } } for (const c of this.conns.values()) c.close(); this.peer?.destroy(); }, 150);
   }
 }
 
@@ -149,7 +159,15 @@ export class NetClient {
     peer.on('open', () => {
       const conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
       this.conn = conn;
-      conn.on('open', () => { opened = true; clearTimeout(timeout); this.emit('open'); });
+      conn.on('open', () => {
+        opened = true; clearTimeout(timeout); this.emit('open');
+        // second channel without retransmits or ordering for snapshots + inputs (Wi-Fi friendly)
+        try {
+          const f = peer.connect(PREFIX + code, { reliable: false, serialization: 'json', metadata: { fast: 1 } });
+          f.on('open', () => { this.fast = f; }); f.on('data', (msg) => this.emit('data', msg));
+          const gone = () => { if (this.fast === f) this.fast = null; }; f.on('close', gone); f.on('error', gone);
+        } catch { /* reliable channel only */ }
+      });
       conn.on('data', (msg) => this.emit('data', msg));
       conn.on('close', () => { clearTimeout(timeout); if (!this.closed) this.emit('close'); });
       conn.on('error', () => { if (!this.closed) this.emit('close'); });
@@ -158,7 +176,8 @@ export class NetClient {
     peer.on('disconnected', () => { if (!this.closed && opened) { try { peer.reconnect(); } catch { /* ignore */ } } });
   }
   send(msg) { if (this.conn && this.conn.open) { try { this.conn.send(msg); } catch { /* ignore */ } } }
-  close() { this.closed = true; try { this.conn?.close(); } catch { /* */ } setTimeout(() => this.peer?.destroy(), 100); }
+  sendFast(msg) { const f = this.fast; if (f && f.open) { try { f.send(msg); return; } catch { /* fall back */ } } this.send(msg); }
+  close() { this.closed = true; try { this.fast?.close(); } catch { /* */ } try { this.conn?.close(); } catch { /* */ } setTimeout(() => this.peer?.destroy(), 100); }
 }
 
 // "Search for games": ask every public slot for a summary. Resolves with the games found

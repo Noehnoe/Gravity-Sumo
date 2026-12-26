@@ -2,7 +2,7 @@
 // plus client-side prediction + smooth reconciliation for the local player.
 import { ARENAS, ARENA_INDEX } from '../data/arenas.js';
 import { makePlayer, stepMotion, NET_FIELDS, NET_FLAGS } from '../sim/player.js';
-import { INTRO_TIME, DT } from '../sim/world.js';
+import { INTRO_TIME, DT, castEvent, LOCAL_CAST } from '../sim/world.js';
 import { decodeSnapshot } from './protocol.js';
 import { lerp, wrapAngle } from '../core/util.js';
 
@@ -14,7 +14,7 @@ export class ClientSync {
     this.cfg = cfg; this.localSlot = localSlot;
     this.A = ARENAS[ARENA_INDEX[cfg.arena] ?? 0];
     this.buf = []; this.playT = null; this.latest = null;
-    this.delivered = 0;      // highest snapshot tick whose events were delivered
+    this.lastEv = -1;        // highest event id already played (events can repeat across snapshots)
     this.pending = [];       // unacked local inputs
     const me = cfg.players.find((p) => p.slot === localSlot);
     this.pred = me ? makePlayer(localSlot, me.fighter, me.name, null) : null;
@@ -45,11 +45,28 @@ export class ClientSync {
     this.pred.state = me.state;
     this.pending = this.pending.filter((i) => i.seq > me.ack);
     const frozen = !this.playing(s) || s.phase === 'matchEnd';
-    if (s.timeScale >= 0.99) for (const inp of this.pending) stepMotion(this.pred, inp, DT, this.A, s.arena, frozen);
+    if (s.timeScale >= 0.99) for (const inp of this.pending) { stepMotion(this.pred, inp, DT, this.A, s.arena, frozen); this.bump(); }
     this.pred.fxPulse = -1; this.pred.fxDash = false; this.pred.fxFall = false;
     // carry the visual error and let it decay so corrections are invisible
     const dx = before.x - this.pred.x, dz = before.z - this.pred.z;
     if (Math.hypot(dx, dz) < 3) { this.err.x += dx; this.err.z += dz; } else { this.err.x = this.err.z = 0; }
+  }
+
+  // keep the predicted fighter from sliding into rivals (the host does the real bounce; this only stops
+  // our own copy from overlapping them while we wait for its answer)
+  bump() {
+    const p = this.pred, s = this.latest;
+    if (!p || !s || p.state !== 'alive' || (p.fighter === 'wisp' && p.abilT > 0)) return;
+    const R = p.st.radius * 2;
+    for (const o of s.players) {
+      if (o.slot === this.localSlot || o.state !== 'alive') continue;
+      const f = this.cfg.players.find((q) => q.slot === o.slot); if (f?.fighter === 'wisp' && o.abilT > 0) continue;
+      const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz);
+      if (d >= R || d < 1e-4) continue;
+      const nx = dx / d, nz = dz / d, push = R - d;
+      p.x += nx * push; p.z += nz * push;
+      const vn = p.vx * nx + p.vz * nz; if (vn < 0) { p.vx -= vn * nx; p.vz -= vn * nz; }
+    }
   }
 
   // called at the fixed 60 Hz rate with the input that was just sent to the host
@@ -60,7 +77,9 @@ export class ClientSync {
     if (s.timeScale < 0.99) return;
     const frozen = !this.playing(s) || s.phase === 'matchEnd';
     stepMotion(this.pred, inp, DT, this.A, s.arena, frozen);
+    this.bump();
     const p = this.pred;
+    if (p.fxAbil) { const e = castEvent(p); if (e) this.localEvents.push({ ...e, local: 1 }); } // our own cast shows at once
     // instant local feedback for our own actions (server duplicates are filtered out)
     if (p.fxPulse >= 0) {
       const st = p.st, c = p.fxPulse, over = p.over;
@@ -79,20 +98,10 @@ export class ClientSync {
     if (Math.abs(drift) > 250) this.playT = target; else this.playT += drift * Math.min(1, dt * 2);
     // events from every snapshot we have now "played"
     const events = [];
-    for (const s of this.buf) {
-      if (s.tm <= this.playT + 1 && s.tick > this.delivered) {
-        for (const e of s.events) {
-          if (e.s === this.localSlot && (e.type === 'pulse' || e.type === 'dash')) continue; // already shown locally
-          events.push(e);
-        }
-        this.delivered = s.tick;
-      }
-    }
-    // never sit on a snapshot's events if the buffer was trimmed past it
-    if (this.latest.tick > this.delivered && this.playT >= this.latest.tm) {
-      for (const e of this.latest.events) if (!(e.s === this.localSlot && (e.type === 'pulse' || e.type === 'dash'))) events.push(e);
-      this.delivered = this.latest.tick;
-    }
+    const mine = (e) => e.s === this.localSlot && (e.type === 'pulse' || e.type === 'dash' || (e.type === 'abil' && LOCAL_CAST.has(e.k))); // already shown locally
+    const take = (s) => { for (const e of s.events) { if (e.id <= this.lastEv) continue; this.lastEv = e.id; if (!mine(e)) events.push(e); } };
+    for (const s of this.buf) if (s.tm <= this.playT + 1) take(s);
+    if (this.playT >= this.latest.tm) take(this.latest); // never sit on events if the buffer was trimmed past them
     events.push(...this.localEvents); this.localEvents = [];
 
     // drop snapshots we no longer need

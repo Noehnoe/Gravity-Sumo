@@ -33,7 +33,7 @@ export class HostSession extends Emitter {
     this.peerSlot = new Map(); // peerId -> slot
     this.lastSeen = new Map(); // peerId -> ms
     this.watchdog = setInterval(() => { this.checkTimeouts(); if (this.state === 'lobby') this.keepalive(); }, 1000);
-    this.inputs = {}; this.queues = {}; this.acks = {};
+    this.inputs = {}; this.queues = {}; this.acks = {}; this.lastSeq = {}; this.evHist = [];
     this.world = null; this.acc = 0; this.tick = 0; this.events = []; this.state = 'lobby';
     this.botLevel = botLevel;
     if (offline) { this.lobby.slots[1] = { kind: 'bot', name: 'Bot', fighter: 'zip', bot: botLevel, ready: true }; }
@@ -61,8 +61,10 @@ export class HostSession extends Emitter {
     if (m.t === 'hello') return this.onHello(id, m);
     const slot = this.peerSlot.get(id); if (slot === undefined) return;
     if (m.t === 'i') {
-      const q = (this.queues[slot] ||= []);
-      q.push(decodeInput(m));
+      const q = (this.queues[slot] ||= []), inp = decodeInput(m);
+      if (inp.seq <= (this.lastSeq[slot] ?? -1)) return; // the fast lane is unordered: drop late/duplicate inputs
+      this.lastSeq[slot] = inp.seq;
+      q.push(inp);
       if (q.length > 6) q.splice(0, q.length - 2); // badly behind: skip ahead
     } else if (m.t === 'lobby' && this.state === 'lobby') {
       const s = this.lobby.slots[slot];
@@ -185,7 +187,7 @@ export class HostSession extends Emitter {
     this.matchCfg = { arena, roundsToWin: this.lobby.rounds, players, seed: (Math.random() * 1e9) | 0 };
     this.world = new World(this.matchCfg);
     this.state = 'match'; this.acc = 0; this.tick = 0; this.events = [];
-    this.queues = {}; this.inputs = {}; this.acks = {};
+    this.queues = {}; this.inputs = {}; this.acks = {}; this.lastSeq = {}; this.evHist = [];
     this.net?.broadcast({ t: 'start', cfg: this.matchCfg });
     this.emit('start', this.matchCfg, this.localSlot);
     return true;
@@ -221,7 +223,13 @@ export class HostSession extends Emitter {
       this.events.push(...evs); out.push(...evs);
       this.tick++;
       if (this.net && this.tick % SNAP_EVERY === 0) {
-        this.net.broadcast(encodeSnapshot(w, this.tick, this.acks, this.events, performance.now()));
+        // on a lossy link (the unreliable fast lane) every snapshot repeats the last few snapshots' events,
+        // so one lost packet never loses a hit or KO; the guest plays each event id once
+        const hist = this.net.lossy ? this.evHist : [];
+        const evs = hist.length ? [].concat(...hist, this.events) : this.events;
+        const snap = encodeSnapshot(w, this.tick, this.acks, evs, performance.now());
+        if (this.net.broadcastFast) this.net.broadcastFast(snap); else this.net.broadcast(snap);
+        if (this.net.lossy) { this.evHist.push(this.events); if (this.evHist.length > 4) this.evHist.shift(); }
         this.events = [];
       }
       this.acc -= DT; steps++;
@@ -303,7 +311,8 @@ export class ClientSession extends Emitter {
     let steps = 0;
     while (this.acc >= DT && steps < 6) {
       const inp = localInputFn();
-      this.net.send(encodeInput(inp));
+      const pk = encodeInput(inp);
+      if (this.net.sendFast) this.net.sendFast(pk); else this.net.send(pk);
       this.sync.stepLocal(inp);
       this.acc -= DT; steps++;
     }
