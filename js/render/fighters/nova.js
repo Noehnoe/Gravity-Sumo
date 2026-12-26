@@ -83,7 +83,7 @@ export class NovaView extends FighterView {
       return { piv, k, ph: Math.random() * TAU };
     });
     const darkM = stdMat({ color: 0x1e0700, roughness: 0.4 });
-    this.makeFace({ y: this.cy + 0.08, z: r * 0.9, size: 0.14, spacing: 0.25, curve: 0.32, tall: 1.3, style: 'classic', eyeColor: 0x2a0d02, eyeGlow: 0.05, pupilColor: 0x000000, mouthY: -0.28, mouthW: 0.15, mouthThick: 0.32, mouthColor: 0x2a0800, browMat: darkM,
+    this.makeFace({ y: this.cy + 0.08, z: r * 0.9, size: 0.14, spacing: 0.25, curve: 0.32, tall: 1.3, style: 'classic', eyeColor: 0x2a0d02, eyeGlow: 0.05, pupilColor: 0x000000, iris: 0xff9a1a, irisGlow: 1.5, pupilSize: 0.6, mouthY: -0.28, mouthW: 0.15, mouthThick: 0.32, mouthColor: 0x2a0800, browMat: darkM,
       lidMat: this.plasma, lidLine: darkM, lidTilt: 0.4, lidDrop: -0.42, restBrow: 0.45, restOpen: 0.95, restMouth: 'smirk', fang: 0xfff2c0,
       browThick: 1.7, browLen: 1.1, browY: 1.4, browFlat: 0.6 });
   }

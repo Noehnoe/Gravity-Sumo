@@ -75,7 +75,7 @@ export class FlareView extends FighterView {
     const lidM = this.mat({ physical: true, color: 0xc2287e, roughness: 0.25, clearcoat: 1, emissive: d.color, emissiveIntensity: 0.25, rim: 0xffb0e0, rimStrength: 0.9 });
     const inkM = stdMat({ color: 0x2a0322, roughness: 0.35 });
     const fy = 0.36, slope = (bellR(fy + 0.03) - bellR(fy - 0.03)) / 0.06;
-    this.makeFace({ y: 0.42 + fy, z: bellR(fy) + 0.012, tilt: -Math.atan(-slope), size: 0.13, spacing: 0.24, curve: 0.4, tall: 1.3, eyeGlow: 0.4, pupilColor: 0x3a0530, mouthY: -0.2, mouthW: 0.08, mouthColor: 0x3a0530,
+    this.makeFace({ y: 0.42 + fy, z: bellR(fy) + 0.012, tilt: -Math.atan(-slope), size: 0.13, spacing: 0.24, curve: 0.4, tall: 1.3, eyeGlow: 0.4, pupilColor: 0x1a0216, iris: 0xff3aa8, irisGlow: 0.9, pupilSize: 0.66, mouthY: -0.2, mouthW: 0.08, mouthColor: 0x3a0530,
       lidMat: lidM, lidLine: inkM, lidTilt: 0.75, lidDrop: -0.22, restBrow: 0.42, restOpen: 0.95, restMouth: 'smirk', fang: 0xffe0f2,
       browThick: 1.4, browLen: 1.05, browY: 1.45, browMat: inkM });
     // venom stinger barbs ringing the bell rim, pointing out and down

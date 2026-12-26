@@ -43,6 +43,13 @@ void main(){
   gl_FragColor = vec4(uC * (f * 1.4 + hex * 0.25 * wave + 0.04) * uA, 1.0);
 }`;
 
+// tapered, bevelled brow block: thick at the inner end, thinner and slightly dropped at the outer end
+function browSlab(len, h, d) {
+  const g = new THREE.BoxGeometry(len, h, d, 4, 1, 1), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i) / len + 0.5; p.setY(i, p.getY(i) * (1.15 - x * 0.45) - x * h * 0.18); p.setZ(i, p.getZ(i) * (1.05 - x * 0.3)); }
+  g.computeVertexNormals(); return g;
+}
+
 export class FighterView {
   constructor(def, opts = {}) {
     this.def = def; this.opts = opts;
@@ -88,7 +95,7 @@ export class FighterView {
       const g = new THREE.Group(); g.position.set(s * sp, 0, 0); g.rotation.y = s * (o.curve ?? 0.28);
       const lid = new THREE.Group(); g.add(lid);
       const w = new THREE.Mesh(eyeGeo, white); w.scale.set(size, size * (o.tall ?? 1.25), size * 0.45); lid.add(w);
-      let pupil = null, shine = null, eyelid = null;
+      let pupil = null, shine = null, eyelid = null, iris = null;
       if (o.lidMat) { // heavy upper lid: a hemisphere shell just outside the eye, slanted down towards the nose = a glare
         const lp = new THREE.Group(); lp.scale.set(size * 1.1, size * (o.tall ?? 1.25) * 1.1, size * 0.45 * 1.35); lid.add(lp);
         eyelid = new THREE.Mesh(_lidGeo || (_lidGeo = new THREE.SphereGeometry(1, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2)), o.lidMat);
@@ -99,18 +106,27 @@ export class FighterView {
       }
       if (style === 'classic' || o.pupils) {
         pupil = new THREE.Mesh(eyeGeo, pupilM); pupil.scale.set(size * 0.55, size * 0.7 * (o.tall ?? 1.25) / 1.25, size * 0.3); pupil.position.z = size * (style === 'glow' ? 0.36 : 0.3); lid.add(pupil);
-        if (o.shine !== false) { shine = new THREE.Mesh(eyeGeo, shineM); shine.scale.setScalar(size * 0.17); shine.position.set(-size * 0.22, size * 0.32, size * 0.5); lid.add(shine); }
+        if (o.iris) { // coloured iris behind the pupil: gives the eye depth and colour without blooming white
+          iris = new THREE.Mesh(eyeGeo, neonMat({ color: o.iris, roughness: 0.25, emissive: o.iris, emissiveIntensity: o.irisGlow ?? 0.7, rim: 0xffffff, rimStrength: 0.15 }));
+          iris.scale.set(size * 0.66, size * 0.7 * (o.tall ?? 1.25) / 1.25 * 1.08, size * 0.3); iris.position.z = size * 0.26; lid.add(iris);
+          pupil.position.z = size * 0.36;
+        }
+        if (o.shine !== false) {
+          shine = new THREE.Mesh(eyeGeo, shineM); shine.scale.setScalar(size * 0.17); shine.position.set(-size * 0.22, size * 0.32, size * 0.5); lid.add(shine);
+          const s2 = new THREE.Mesh(eyeGeo, shineM); s2.scale.setScalar(size * 0.075); s2.position.set(size * 0.2, -size * 0.18, size * 0.5); lid.add(s2); // small second catch-light
+        }
       }
       // brow
       let brow = null;
       if (o.brows !== false) {
         const bt = o.browThick ?? 1;
-        brow = new THREE.Mesh(new THREE.CapsuleGeometry(size * 0.16 * bt, size * 1.1 * (o.browLen ?? 1), 4, 10), o.browMat ?? pupilM);
-        brow.rotation.z = Math.PI / 2; brow.position.set(0, size * (o.browY ?? 1.75), size * 0.1); brow.scale.z = o.browFlat ?? 1;
+        const slab = o.browShape === 'slab'; // angular chunk (rock / metal) instead of a soft capsule
+        brow = new THREE.Mesh(slab ? browSlab(size * 1.45 * (o.browLen ?? 1), size * 0.34 * bt, size * 0.4) : new THREE.CapsuleGeometry(size * 0.16 * bt, size * 1.1 * (o.browLen ?? 1), 4, 10), o.browMat ?? pupilM);
+        brow.rotation.z = slab ? 0 : Math.PI / 2; if (slab) brow.scale.x = s; /* thick end towards the nose on both sides */ brow.position.set(0, size * (o.browY ?? 1.75), size * 0.1); brow.scale.z = o.browFlat ?? 1;
         const bg = new THREE.Group(); bg.add(brow); g.add(bg); brow = bg;
       }
       f.add(g);
-      this.eyes.push({ g, lid, w, pupil, shine, brow, s, eyelid });
+      this.eyes.push({ g, lid, w, pupil, shine, brow, s, eyelid, iris });
     }
     // mouths
     const mm = stdMat({ color: o.mouthColor ?? 0x12051c, roughness: 0.4, emissive: o.mouthGlow ?? 0x000000, emissiveIntensity: 1 });
@@ -381,6 +397,7 @@ export class FighterView {
         const lk = this.faceO.lookRange ?? 0.35; ey.pupil.position.x = e.look.x * sz * lk; ey.pupil.position.y = e.look.y * sz * lk * (this.faceO.tall ?? 1.25) / 1.25;
         const ps = fo.pupilSize ?? 1, py = fo.pupilGlow ? (fo.tall ?? 1.25) / 1.25 : 1;
         ey.pupil.scale.set(sz * 0.55 * e.pupil * ps * (fo.pupilSlit ?? 1), sz * 0.7 * e.pupil * ps * py, sz * 0.3);
+        if (ey.iris) { ey.iris.position.x = ey.pupil.position.x * 0.85; ey.iris.position.y = ey.pupil.position.y * 0.85; }
       }
       if (ey.brow) { ey.brow.rotation.z = ey.s * e.brow; ey.brow.position.y = e.browY; } // + = inner ends down (angry)
       if (ey.eyelid) ey.eyelid.rotation.x = (fo.lidDrop ?? -0.5) + clamp(e.brow - (fo.restBrow ?? 0), -0.6, 0.6) * 0.35;

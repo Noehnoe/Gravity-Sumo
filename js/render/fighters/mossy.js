@@ -45,8 +45,8 @@ export class MossyView extends FighterView {
     }
 
     // face: dark round eyes with glowing lime pupils under heavy mossy brows
-    this.makeFace({ y: cy + 0.14, z: 0.66, size: 0.13, spacing: 0.22, style: 'glow', eyeColor: 0xe4ff9a, eyeGlow: 2.4, curve: 0.3, tall: 1.1, pupils: true, pupilColor: 0x10200a, pupilSize: 0.85,
-      mouthY: -0.25, mouthW: 0.13, mouthThick: 0.3, mouthColor: 0x14260a, brows: false, lidMat: moss, lidTilt: 0.5, lidDrop: -0.36, restBrow: 0.5, restMouth: 'smirk', fang: 0xf2ffe0 });
+    this.makeFace({ y: cy + 0.14, z: 0.66, size: 0.13, spacing: 0.22, style: 'classic', eyeColor: 0xf6ffe8, eyeGlow: 0.3, curve: 0.3, tall: 1.1, pupils: true, pupilColor: 0x081004, pupilSize: 0.6, iris: 0x8ee02a, irisGlow: 1.0, lidLine: new THREE.MeshBasicMaterial({ color: 0x1a3008 }), mouthW: 0.15,
+      mouthY: -0.24, mouthThick: 0.32, mouthColor: 0x14260a, brows: false, lidMat: moss, lidTilt: 0.5, lidDrop: -0.36, restBrow: 0.5, restMouth: 'smirk', fang: 0xf2ffe0 });
     // rosy lichen cheeks
     for (const s of [-1, 1]) { const ch = new THREE.Mesh(new THREE.CircleGeometry(0.06, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xc8ff6a).multiplyScalar(0.8), transparent: true, opacity: 0.55, depthWrite: false })); ch.position.set(s * 0.34, cy - 0.02, 0.69); ch.rotation.y = s * 0.45; B.add(ch); }
 

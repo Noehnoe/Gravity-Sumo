@@ -40,8 +40,8 @@ export class FrostbiteView extends FighterView {
     const d = this.def, B = this.body;
     this.R = 0.9; this.hover = 0.04;
     const cy = 0.8; this.cy = cy;
-    const fur = this.mat({ physical: true, color: 0xd4ebff, roughness: 0.85, metalness: 0, sheen: 0.45, sheenColor: 0x9fd8ff, emissive: 0x2a6aa8, emissiveIntensity: 0.12, clearcoat: 0, rim: d.color, rimStrength: 1.1, rimPower: 2.2 });
-    const furShade = this.mat({ physical: true, color: 0x9cc6ea, roughness: 0.9, sheen: 0.4, sheenColor: 0x7fc0ff, emissive: 0x1a4a7a, emissiveIntensity: 0.1, clearcoat: 0, rim: d.color, rimStrength: 0.8, rimPower: 2.4 });
+    const fur = this.mat({ physical: true, color: 0xa6d4ff, roughness: 0.85, metalness: 0, sheen: 0.45, sheenColor: 0x9fd8ff, emissive: 0x2a6aa8, emissiveIntensity: 0.12, clearcoat: 0, rim: d.color, rimStrength: 1.1, rimPower: 2.2 });
+    const furShade = this.mat({ physical: true, color: 0x6fa8e0, roughness: 0.9, sheen: 0.4, sheenColor: 0x7fc0ff, emissive: 0x1a4a7a, emissiveIntensity: 0.1, clearcoat: 0, rim: d.color, rimStrength: 0.8, rimPower: 2.4 });
     const skin = this.mat({ color: 0x1b3a66, roughness: 0.45, metalness: 0.1, rim: d.glow, rimStrength: 0.8, rimPower: 2.8 });
     const ice = this.mat({ physical: true, color: 0x9fe0ff, roughness: 0.05, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, emissive: 0x3aa8ff, emissiveIntensity: 0.55, rim: 0xffffff, rimStrength: 1.8, rimPower: 1.8, transparent: true, opacity: 0.92, iridescence: 0.6 });
     this.iceM = ice;
@@ -60,7 +60,7 @@ export class FrostbiteView extends FighterView {
       tuft.position.set(t * 0.36, cy + 0.42 - Math.abs(t) * 0.07, 0.56 - Math.abs(t) * 0.12); tuft.rotation.set(2.5, 0, t * 0.5);
     }
     // glowing ice-blue eyes under a heavy fur brow = a grumpy glare
-    this.makeFace({ y: cy + 0.12, z: 0.66, size: 0.11, spacing: 0.19, style: 'glow', eyeColor: 0xbff0ff, eyeGlow: 2.6, curve: 0.3, tall: 1.0, pupils: true, pupilColor: 0x062040, pupilSize: 0.9,
+    this.makeFace({ y: cy + 0.12, z: 0.66, size: 0.11, spacing: 0.19, style: 'classic', eyeColor: 0xf2fbff, eyeGlow: 0.35, curve: 0.3, tall: 1.0, pupils: true, pupilColor: 0x02101f, pupilSize: 0.6, iris: 0x2ab4ff, irisGlow: 1.2, lidLine: new THREE.MeshBasicMaterial({ color: 0x0a1a33 }),
       mouthY: -0.24, mouthW: 0.12, mouthThick: 0.3, mouthColor: 0x061428, brows: false, lidMat: fur, lidTilt: 0.55, lidDrop: -0.32, restBrow: 0.5, restMouth: 'smirk', fang: 0xf4fbff });
     // two little tusks curving up from the jaw
     const tuskM = this.mat({ physical: true, color: 0xf6fbff, roughness: 0.2, clearcoat: 1, rim: 0xbfe6ff, rimStrength: 0.6 });

@@ -7,7 +7,7 @@ import { Spring, clamp, TAU } from '../../core/util.js';
 
 // banded gas-giant surface: lit (standard material) with bands + a storm painted in the shader
 function planetMat(self, d) {
-  const m = self.mat({ physical: true, color: 0xffffff, roughness: 0.55, clearcoat: 0.4, clearcoatRoughness: 0.3, rim: d.glow, rimStrength: 1.2, rimPower: 2.4 });
+  const m = self.mat({ physical: true, color: 0xffffff, roughness: 0.55, clearcoat: 0.4, clearcoatRoughness: 0.3, rim: d.glow, rimStrength: 0.7, rimPower: 2.8 });
   const prev = m.onBeforeCompile;
   m.userData.uTime = { value: 0 };
   m.onBeforeCompile = (sh) => {
@@ -18,7 +18,7 @@ function planetMat(self, d) {
       { vec3 n = normalize(vObj); float lat = n.y; float lon = atan(n.z, n.x);
         float w = fbm(vec2(lon * 1.5 + uTime * 0.08, lat * 6.0)) * 0.35;
         float b = sin((lat + w * 0.25) * 22.0) * 0.5 + 0.5; float b2 = sin((lat - w * 0.2) * 9.0 + 1.3) * 0.5 + 0.5;
-        vec3 c1 = vec3(1.0, 0.72, 0.32), c2 = vec3(0.78, 0.36, 0.12), c3 = vec3(1.0, 0.93, 0.78);
+        vec3 c1 = vec3(1.0, 0.66, 0.26), c2 = vec3(0.66, 0.26, 0.08), c3 = vec3(1.0, 0.9, 0.7);
         vec3 col = mix(c2, c1, b); col = mix(col, c3, smoothstep(0.65, 1.0, b2) * 0.7);
         // storm spot on the left cheek, swirling
         vec2 sp = vec2(lon - 2.15, (lat + 0.22) * 2.2); float sd = length(sp);
@@ -71,7 +71,7 @@ export class RingoView extends FighterView {
 
     // face: tough glowing eyes with dark lids and a confident smirk
     const lidM = this.mat({ color: 0x7a3d12, roughness: 0.6, rim: d.glow, rimStrength: 0.4 });
-    this.makeFace({ y: cy + 0.1, z: 0.6, size: 0.12, spacing: 0.21, style: 'glow', eyeColor: 0xfff6e0, eyeGlow: 2.4, curve: 0.32, tall: 1.15, pupils: true, pupilColor: 0x3a1404, pupilSize: 0.95,
+    this.makeFace({ y: cy + 0.1, z: 0.6, size: 0.12, spacing: 0.21, style: 'classic', eyeColor: 0xfffaf2, eyeGlow: 0.3, curve: 0.32, tall: 1.15, pupils: true, pupilColor: 0x140600, pupilSize: 0.62, iris: 0xff7a1a, irisGlow: 0.9, lidLine: new THREE.MeshBasicMaterial({ color: 0x2a0e02 }),
       mouthY: -0.25, mouthW: 0.12, mouthThick: 0.3, mouthColor: 0x2a0e02, brows: true, browMat: lidM, browThick: 1.4, browY: 1.45, browLen: 1.15, lidMat: lidM, lidTilt: 0.48, lidDrop: -0.36, restBrow: 0.45, restMouth: 'smirk', fang: 0xffffff });
 
     // two tiny moons in orbit

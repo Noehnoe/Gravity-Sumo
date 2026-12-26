@@ -80,7 +80,7 @@ export class ZipView extends FighterView {
       bl.rotation.set(0.3 + k * 0.15, s * 0.62, s * 0.55); B.add(bl);
     }
     const lidM = this.mat({ physical: true, color: 0x3fc4f5, roughness: 0.18, clearcoat: 1, emissive: 0x18a8ff, emissiveIntensity: 0.25, rim: d.color, rimStrength: 0.8 });
-    this.makeFace({ y: this.cy + 0.06, z: 0.54, size: 0.145, spacing: 0.215, curve: 0.38, tall: 1.3, eyeGlow: 0.35, pupilColor: 0x052436, mouthY: -0.22, mouthW: 0.1, mouthThick: 0.28, brows: true,
+    this.makeFace({ y: this.cy + 0.06, z: 0.54, size: 0.145, spacing: 0.215, curve: 0.38, tall: 1.3, eyeGlow: 0.35, pupilColor: 0x021018, iris: 0x1ec8ff, irisGlow: 0.9, pupilSize: 0.66, mouthY: -0.22, mouthW: 0.1, mouthThick: 0.28, brows: true,
       lidMat: lidM, lidLine: new THREE.MeshBasicMaterial({ color: 0x041a30 }), lidTilt: 0.42, lidDrop: -0.42, restBrow: 0.42, restOpen: 0.95, restMouth: 'smirk', fang: true,
       browThick: 1.5, browLen: 1.1, browY: 1.25, browMat: stdMat({ color: 0xe8fbff, roughness: 0.3, emissive: 0x7ffbff, emissiveIntensity: 0.5 }) });
     // head halo

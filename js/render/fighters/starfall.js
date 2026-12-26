@@ -17,6 +17,20 @@ export class StarfallView extends FighterView {
     const d = this.def, B = this.body;
     this.R = 0.9; this.hover = 0.03;
     const robe = this.mat({ physical: true, color: 0x24306e, roughness: 0.75, sheen: 1, sheenColor: 0x6d86ff, clearcoat: 0, rim: d.color, rimStrength: 1.1, rimPower: 2.4 });
+    { // embroidered constellations: tiny glowing stars stitched into the cloth, joined by faint threads
+      const prev = robe.onBeforeCompile, uT = robe.userData.uT = { value: 0 }; this.robeT = uT;
+      robe.onBeforeCompile = (sh) => {
+        prev(sh); sh.uniforms.uT = uT;
+        sh.vertexShader = 'varying vec3 vObjS;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjS = position;');
+        sh.fragmentShader = 'varying vec3 vObjS;\nuniform float uT;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          { vec2 uv = vec2(atan(vObjS.z, vObjS.x) * 2.2, vObjS.y * 4.2); vec2 id = floor(uv), f = fract(uv) - 0.5;
+            float h = fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5); vec2 o = vec2(fract(h * 7.3), fract(h * 13.1)) - 0.5;
+            float d = length(f - o * 0.6); float star = smoothstep(0.07, 0.0, d) * step(0.45, h);
+            float tw = 0.65 + 0.35 * sin(uT * 2.0 + h * 40.0);
+            totalEmissiveRadiance += vec3(0.75, 0.85, 1.0) * star * tw * 2.2 ; }`);
+      };
+      robe.customProgramCacheKey = () => 'starfall-robe';
+    }
     const robeDark = this.mat({ physical: true, color: 0x121638, roughness: 0.8, sheen: 0.6, sheenColor: 0x4d6bff, clearcoat: 0, rim: d.color, rimStrength: 0.6 });
     const gold = this.mat({ color: 0xe0b04a, roughness: 0.25, metalness: 1, rim: 0xffe08a, rimStrength: 0.8 });
     const stone = this.mat({ color: 0x8a8f9c, roughness: 0.85, metalness: 0.05, rim: d.glow, rimStrength: 0.7, rimPower: 2.6, flat: true });
@@ -76,6 +90,7 @@ export class StarfallView extends FighterView {
   }
 
   updateExtra(dt, s) {
+    if (this.robeT) this.robeT.value += dt;
     const t = this.t, ch = s.charging ? s.charge : 0;
     this.spin += dt * (0.8 + ch * 4 + (s.celebrate ? 5 : 0));
     for (const b of this.beads) { const a = b.a + this.spin; b.m.position.set(Math.cos(a) * 1.08, Math.sin(a * 2 + t) * 0.04, Math.sin(a) * 1.08); b.m.rotation.x += dt * 2; b.m.rotation.y += dt * 1.4; }

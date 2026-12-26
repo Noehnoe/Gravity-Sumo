@@ -33,12 +33,12 @@ export class BulwarkView extends FighterView {
       so.scale.set(0.18, 0.12, 0.08); so.position.set(s * 0.27, this.cy + 0.11, R * 0.85); so.rotation.y = s * 0.18; B.add(so);
     }
     const browM = this.mat({ color: 0x2a1d17, roughness: 0.85, metalness: 0.05, rim: d.color, rimStrength: 0.35 });
-    const ridgeM = this.mat({ color: 0x6a5244, roughness: 0.85, metalness: 0.03, emissive: 0xff5a10, emissiveIntensity: 0.05, rim: 0xff7a2a, rimStrength: 1.3, rimPower: 2.0 }); // lighter, lava-rimmed so the scowl reads
-    const ridgeGeo = rockGeometry({ detail: 3, seed: 4, amp: 0.26, seamW: 0.03, squashY: 1 });
+    const ridgeM = this.mat({ color: 0x4a362a, roughness: 0.8, metalness: 0.04, emissive: 0xff5a10, emissiveIntensity: 0.04, rim: 0xff7a2a, rimStrength: 1.5, rimPower: 1.8, flat: true }); // lighter, lava-rimmed so the scowl reads
+    const ridgeGeo = rockGeometry({ detail: 1, seed: 4, amp: 0.2, seamW: 0.03, squashY: 1 }); // low detail + flat shading = chiselled stone, not a smooth log
     this.ridge = new THREE.Group(); this.ridge.position.set(0, this.cy + 0.25, R * 0.8); this.ridge.rotation.x = -0.4; B.add(this.ridge);
     for (const s of [-1, 1]) { // two craggy brows that meet in a stubborn frown
       const b = new THREE.Mesh(ridgeGeo, ridgeM); b.castShadow = true;
-      b.scale.set(0.3, 0.12, 0.2); b.position.set(s * 0.21, 0.01, 0.13); b.rotation.set(0, s * 0.25, s * 0.3); this.ridge.add(b); // inner ends DOWN = scowl
+      b.scale.set(0.27, 0.13, 0.17); b.position.set(s * 0.2, 0.0, 0.14); b.rotation.set(0.15, s * 0.3, s * 0.34); this.ridge.add(b); // inner ends DOWN = scowl
     }
 
     this.makeFace({ y: this.cy + 0.12, z: R * 0.93, size: 0.11, spacing: 0.27, style: 'glow', eyeColor: 0xff6a10, eyeGlow: 1.7, curve: 0.18, tall: 0.78, pupils: true, pupilGlow: 0xfff0b0, pupilGlowI: 2.6, pupilSize: 0.72, shine: false, lookRange: 0.22, brows: false,

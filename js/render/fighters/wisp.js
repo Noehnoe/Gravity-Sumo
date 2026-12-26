@@ -67,8 +67,8 @@ export class WispView extends FighterView {
 
     // face: big glowing eyes with a slanted dark lid = a mischievous glare, a smirk with one fang
     const lidM = new THREE.MeshBasicMaterial({ color: 0x1a1040, transparent: true, opacity: 0.95 });
-    this.makeFace({ y: cy + 0.18, z: 0.57, size: 0.13, spacing: 0.21, style: 'glow', eyeColor: 0xf4f0ff, eyeGlow: 2.4, curve: 0.3, tall: 1.2, pupils: true, pupilColor: 0x1a0f4a, pupilSize: 1,
-      mouthY: -0.26, mouthW: 0.12, mouthThick: 0.3, mouthColor: 0x1a0f4a, mouthGlow: 0x3a2090, brows: false, lidMat: lidM, lidTilt: 0.5, lidDrop: -0.42, restBrow: 0.45, restMouth: 'smirk', fang: 0xffffff });
+    this.makeFace({ y: cy + 0.18, z: 0.57, size: 0.13, spacing: 0.21, style: 'classic', eyeColor: 0xf8f5ff, eyeGlow: 0.9, curve: 0.3, tall: 1.2, pupils: true, pupilColor: 0x0c0626, pupilSize: 0.62, iris: 0x9a7bff, irisGlow: 1.4,
+      mouthY: -0.22, mouthW: 0.13, mouthThick: 0.26, mouthColor: 0x0c0626, brows: false, lidMat: lidM, lidTilt: 0.5, lidDrop: -0.42, restBrow: 0.45, restMouth: 'smirk', fang: 0xffffff });
     this.face.traverse((o) => { if (o.isMesh) o.renderOrder = 5; });
 
     // wispy arms: tapered puffs that trail behind the motion

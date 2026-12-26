@@ -27,8 +27,9 @@ export class MagnusView extends FighterView {
     const rivM = this.mat({ color: 0xaab2bd, roughness: 0.25, metalness: 1 });
     for (let k = 0; k < 6; k++) for (const y of [0.42, 0.82]) { const rv = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), rivM); rv.position.set(-0.4 + k * 0.16, y, 0.585); B.add(rv); }
     // magnet emblem on the chest (a glowing horseshoe)
-    const emb = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.03, 8, 20, Math.PI), hot); emb.position.set(0, 0.6, 0.59); emb.rotation.z = Math.PI; B.add(emb);
-    for (const s of [-1, 1]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 0.03), glowMat(0xffffff, 2)); leg.position.set(s * 0.09, 0.66, 0.59); B.add(leg); }
+    const bolt = new THREE.Shape([[0.03, 0.15], [-0.07, -0.01], [-0.005, -0.01], [-0.04, -0.15], [0.075, 0.03], [0.01, 0.03], [0.05, 0.15]].map(([x, y]) => new THREE.Vector2(x, y)));
+    const emb = new THREE.Mesh(new THREE.ExtrudeGeometry(bolt, { depth: 0.025, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 2 }), hot); emb.position.set(0, 0.62, 0.575); B.add(emb);
+    const embRing = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.014, 8, 40), rivM); embRing.position.set(0, 0.62, 0.585); B.add(embRing); // chrome badge rim
     // a rusty patch welded on the side + weld seams
     const patch = this.add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.3, 0.34), rust)); patch.position.set(-0.62, 0.9, -0.18); patch.rotation.x = 0.2;
     const weldM = stdMat({ color: 0xff9a4a, roughness: 0.5, emissive: 0xff5a1a, emissiveIntensity: 0.8 });
