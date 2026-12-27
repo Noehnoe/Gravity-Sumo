@@ -741,3 +741,10 @@ body.lowfx .logo .l1 { text-shadow: 0 0 10px #ff3fa4; }
 body.lowfx .logo .l2 { -webkit-text-fill-color: #e9feff; background: none; text-shadow: 0 0 10px #2ef2ff; }
 body.lowfx .mbtn .mi { box-shadow: none; }
 body.lowfx .modal { background: rgba(3, 1, 10, .7); }
+/* shorter windows: tighten the title column so the bottom buttons never sit on the footer line */
+@media (min-height: 561px) and (max-height: 800px) {
+  .title-wrap { gap: 10px; padding-bottom: 46px; }
+  .title-wrap .logo { font-size: min(76px, 17vw, 11vh); }
+  .title-wrap .mbtn { padding-top: 10px; padding-bottom: 10px; }
+}
+@media (max-height: 690px) { .title-foot { display: none; } .title-wrap { padding-bottom: 14px; } }

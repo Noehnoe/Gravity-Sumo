@@ -26,7 +26,7 @@ Every keyboard key can be changed in **Settings → Controls** (click a key, pre
 
 The arena shrinks during each round. When the timer hits 0:00, it's **sudden death**.
 
-The menus react to the mouse: stars that dodge the cursor and join into constellations, comets that bend toward it, a soft pointer glow with a faint trail, and light ripples on the buttons. Battery saver (Graphics: Low) turns all of it off.
+The menus react to the mouse: stars that dodge the cursor and flare into sparkles, northern lights that rise toward it, glittering comets that bend its way, a supernova now and then, a soft pointer glow with a faint trail, and light ripples on the buttons. Battery saver (Graphics: Low) turns all of it off.
 
 ## Fighters
 All twelve fighters have the same weight, speed and power. What sets them apart is their ability:

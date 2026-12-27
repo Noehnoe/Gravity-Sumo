@@ -3,7 +3,8 @@
 //  - button press: an ink ripple of light inside the button (CSS, from the click point)
 //  - main buttons (HOST, READY, START…): a gravity implosion, shards pulled into the click, then a pop
 //  - click on empty space: one thin gravity ring
-//  - behind the menus: a slow aurora, now and then a comet, and thin constellation lines between the stars near the cursor
+//  - behind the menus: rippling northern lights that rise toward the cursor, comets that shed glitter, now and then a supernova
+//  - stars near the cursor flare up into four-pointed sparkles
 //  - at the cursor: a soft glow with a short, faint light trail
 // plus a cursor spotlight on buttons and a gentle camera lean toward the mouse. Buttons themselves never move with the mouse.
 // Purely cosmetic and local: nothing here touches the game state or the network.
@@ -30,6 +31,22 @@ function softSprite([r, g, b]) { // no bright core: for the aurora and the point
   gr.addColorStop(0, `rgba(${r},${g},${b},0.75)`); gr.addColorStop(0.35, `rgba(${r},${g},${b},0.34)`); gr.addColorStop(0.7, `rgba(${r},${g},${b},0.08)`); gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
   x.fillStyle = gr; x.fillRect(0, 0, 128, 128); return c;
 }
+function glintSprite([r, g, b]) { // four-pointed sparkle
+  const c = document.createElement('canvas'); c.width = c.height = 96;
+  const x = c.getContext('2d'); x.translate(48, 48);
+  const gr = x.createRadialGradient(0, 0, 0, 0, 0, 48);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, `rgba(${r},${g},${b},0.9)`); gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  x.fillStyle = gr; x.beginPath(); x.moveTo(0, -48);
+  for (let i = 1; i <= 4; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 2; x.quadraticCurveTo(0, 0, Math.cos(a) * 48, Math.sin(a) * 48); }
+  x.fill(); return c;
+}
+function curtainSprite(top, low) { // one column of northern lights: long fade up, bright lower hem
+  const c = document.createElement('canvas'); c.width = 1; c.height = 64;
+  const x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 64), k = (n, a) => `rgba(${COLORS[n].join()},${a})`;
+  gr.addColorStop(0, k(top, 0)); gr.addColorStop(0.45, k(top, 0.4)); gr.addColorStop(0.82, k(low, 0.9)); gr.addColorStop(0.9, k(low, 0.55)); gr.addColorStop(1, k(low, 0));
+  x.fillStyle = gr; x.fillRect(0, 0, 1, 64); return c;
+}
+const AW = 200, AH = 112; // the lights are painted tiny and stretched: soft, seamless and cheap
 const rgba = (k, a) => { const [r, g, b] = COLORS[k] || COLORS.white; return `rgba(${r},${g},${b},${a})`; };
 
 export class UIFx {
@@ -43,6 +60,10 @@ export class UIFx {
     for (const c of [this.cv, this.cf]) { c.setAttribute('aria-hidden', 'true'); document.body.appendChild(c); }
     this.x = this.cv.getContext('2d'); this.xf = this.cf.getContext('2d');
     this.sprites = {}; this.soft = {}; for (const k in COLORS) { this.sprites[k] = glowSprite(COLORS[k]); this.soft[k] = softSprite(COLORS[k]); }
+    this.glints = {}; for (const k in COLORS) this.glints[k] = glintSprite(COLORS[k]);
+    this.curtains = [curtainSprite('violet', 'cyan'), curtainSprite('violet', 'pink')];
+    this.ac = document.createElement('canvas'); this.ac.width = AW; this.ac.height = AH; this.ax = this.ac.getContext('2d');
+    this.dust = []; this.novas = []; this.novaT = 4; this.am = { x: 0.5, y: 0.5, k: 0 };
     this.shards = []; this.rings = []; this.stars = []; this.trail = []; this.comets = []; this.cometT = 1.2; this.t = 0; this.glowK = 0; this.glowS = 1;
     this.mouse = null; this.mv = { x: 0, y: 0 }; this.last = performance.now(); this.wasDrawing = false;
     this.resize(); addEventListener('resize', () => this.resize());
@@ -140,7 +161,7 @@ export class UIFx {
     this.wasDrawing = true;
     const low = this.lowFx();
     for (const c of [this.x, this.xf]) { c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.clearRect(0, 0, this.w, this.h); c.globalCompositeOperation = 'lighter'; }
-    if (on) { this.t += dt; this.drawAurora(); this.drawComets(dt); this.drawStars(dt, low); this.drawLinks(); this.drawCursor(dt); }
+    if (on) { this.t += dt; this.drawAurora(dt); this.drawNovas(dt); this.drawComets(dt); this.drawDust(dt); this.drawStars(dt, low); this.drawCursor(dt); }
     this.x.globalAlpha = 1; this.x.globalCompositeOperation = 'source-over';
     const x = this.xf;
     // gravity rings (the bold one is the implosion's pop, it waits for the shards to land)
@@ -165,13 +186,56 @@ export class UIFx {
     x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
   }
 
-  // three huge soft lights drifting behind the menus, sliding a little against the mouse
-  drawAurora() {
-    const x = this.x, t = this.t, W = this.w, H = this.h, m = this.mouse, px = m ? m.x / W - 0.5 : 0, py = m ? m.y / H - 0.5 : 0;
-    const blob = (k, cx, cy, rx, ry, a) => { x.globalAlpha = a; x.drawImage(this.soft[k], cx - rx, cy - ry, rx * 2, ry * 2); };
-    blob('violet', W * (0.2 + 0.08 * Math.sin(t * 0.21)) - px * 40, H * (0.12 + 0.05 * Math.sin(t * 0.33)) - py * 30, W * 0.42, H * 0.34, 0.3 + 0.08 * Math.sin(t * 0.7));
-    blob('cyan', W * (0.82 + 0.07 * Math.sin(t * 0.17 + 2)) - px * 60, H * (0.3 + 0.08 * Math.sin(t * 0.27 + 1)) - py * 40, W * 0.3, H * 0.4, 0.2 + 0.07 * Math.sin(t * 0.9 + 1));
-    blob('pink', W * (0.55 + 0.12 * Math.sin(t * 0.14 + 4)) - px * 80, H * 1.02 - py * 50, W * 0.5, H * 0.3, 0.26 + 0.08 * Math.sin(t * 0.6 + 3));
+  // two curtains of northern lights; they lift and brighten around the cursor
+  drawAurora(dt) {
+    const x = this.x, a = this.ax, t = this.t, m = this.mouse, A = this.am, f = Math.min(1, dt * 3);
+    if (m) { A.x += (m.x / this.w - A.x) * f; A.y += (m.y / this.h - A.y) * f; } A.k += ((m ? 1 : 0) - A.k) * f;
+    a.globalCompositeOperation = 'source-over'; a.globalAlpha = 1; a.clearRect(0, 0, AW, AH); a.globalCompositeOperation = 'lighter';
+    for (let c = 0; c < 2; c++) {
+      const o = c * 2.7, dir = c ? -1 : 1;
+      for (let i = 0; i < AW; i++) {
+        const u = i / AW, near = Math.exp(-(((u - A.x) / 0.13) ** 2)) * A.k;
+        // the hem: slow big folds plus small ripples, drawn part of the way to the cursor
+        const fold = Math.sin(u * 5.2 + t * 0.28 * dir + o) * 0.09 + Math.sin(u * 11 - t * 0.45 * dir + o * 2) * 0.035;
+        const hem = (c ? 0.52 : 0.4) + fold + near * (A.y - 0.45) * 0.3;
+        // vertical rays that shimmer along the curtain
+        const ray = 0.62 + 0.24 * Math.sin(u * 46 + t * 0.9 * dir + Math.sin(u * 9 + t * 0.3) * 3) + 0.14 * Math.sin(u * 97 - t * 1.5);
+        const patch = 0.5 + 0.5 * Math.sin(u * 4.1 - t * 0.19 * dir + o * 1.7);
+        const h = (0.3 + 0.14 * ray + near * 0.12) * AH;
+        a.globalAlpha = Math.min(1, ray * (0.2 + 0.6 * patch) * (c ? 0.6 : 0.75) + near * 0.22);
+        a.drawImage(this.curtains[c], i, hem * AH - h, 1, h);
+      }
+    }
+    x.globalAlpha = 0.88; x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(this.ac, 0, 0, this.w, this.h); x.globalAlpha = 1;
+  }
+  // every so often a star goes supernova: flash, sparkle, a soft shell, and a shove for the stars around it
+  drawNovas(dt) {
+    const x = this.x;
+    if (!this.reduced && (this.novaT -= dt) <= 0) {
+      this.novaT = 7 + Math.random() * 6;
+      const n = { x: this.w * (0.08 + Math.random() * 0.84), y: this.h * (0.08 + Math.random() * 0.5), t: 0, c: ['cyan', 'pink', 'gold'][(Math.random() * 3) | 0] };
+      this.novas.push(n); this.scatter(n.x, n.y, 240, 300);
+      for (let i = 0; i < 14; i++) { const a = Math.random() * 6.283, v = 40 + Math.random() * 110; this.puff(n.x, n.y, Math.cos(a) * v, Math.sin(a) * v, n.c, 1.1); }
+    }
+    for (let i = this.novas.length - 1; i >= 0; i--) {
+      const n = this.novas[i], k = (n.t += dt) / 1.8; if (k >= 1) { this.novas.splice(i, 1); continue; }
+      const up = Math.min(1, n.t / 0.18), fade = (1 - k) ** 2, z = Math.min(1, 0.35 + this.w / 1900), R = (30 + 130 * (1 - (1 - k) ** 3)) * z, g = 95 * z * up * (1 - k * 0.6);
+      x.globalAlpha = 0.5 * up * fade; x.drawImage(this.soft[n.c], n.x - R, n.y - R, R * 2, R * 2);
+      x.globalAlpha = up * fade; x.drawImage(this.glints[n.c], n.x - g, n.y - g, g * 2, g * 2);
+    }
+    x.globalAlpha = 1;
+  }
+  // glitter: tiny sparkles that slow down, sink a little and twinkle out
+  puff(x, y, vx, vy, c, life) { if (this.dust.length < 70) this.dust.push({ x, y, vx, vy, c, t: 0, life: life * (0.6 + Math.random() * 0.6), s: 3 + Math.random() * 5, p: Math.random() * 6 }); }
+  drawDust(dt) {
+    const x = this.x, damp = Math.exp(-dt * 1.8);
+    for (let i = this.dust.length - 1; i >= 0; i--) {
+      const d = this.dust[i], k = (d.t += dt) / d.life; if (k >= 1) { this.dust.splice(i, 1); continue; }
+      d.vx *= damp; d.vy = d.vy * damp + 14 * dt; d.x += d.vx * dt; d.y += d.vy * dt;
+      const s = d.s * (1 - k * 0.5); x.globalAlpha = (1 - k) * (0.6 + 0.4 * Math.sin(d.t * 16 + d.p));
+      x.drawImage(this.glints[d.c], d.x - s, d.y - s, s * 2, s * 2);
+    }
+    x.globalAlpha = 1;
   }
   // a comet crosses the sky every few seconds; the cursor's gravity bends its path
   drawComets(dt) {
@@ -185,6 +249,7 @@ export class UIFx {
       if (m) { const dx = m.x - c.x, dy = m.y - c.y, d = Math.hypot(dx, dy); if (d < 320 && d > 8) { const g = (1 - d / 320) * 1500 * dt; c.vx += (dx / d) * g; c.vy += (dy / d) * g; } }
       c.x += c.vx * dt; c.y += c.vy * dt; c.pts.push(c.x, c.y); if (c.pts.length > 44) c.pts.splice(0, 2);
       if (c.x < -400 || c.x > this.w + 400 || c.y > this.h + 400 || c.y < -400) { this.comets.splice(i, 1); continue; }
+      if (Math.random() < dt * 26) this.puff(c.x, c.y, c.vx * 0.12 + (Math.random() - 0.5) * 50, c.vy * 0.12 + (Math.random() - 0.5) * 50, Math.random() < 0.4 ? 'white' : c.c, 1);
       this.ribbon(x, c.pts, c.c, 3.2, 0.75);
       x.globalAlpha = 1; x.drawImage(this.sprites[c.c], c.x - 13, c.y - 13, 26, 26);
     }
@@ -193,17 +258,6 @@ export class UIFx {
   ribbon(x, pts, c, w, a) {
     const n = pts.length / 2; x.strokeStyle = rgba(c, 1); x.lineCap = 'round';
     for (let i = 1; i < n; i++) { const k = i / n; x.globalAlpha = a * k * k; x.lineWidth = Math.max(0.4, w * k); x.beginPath(); x.moveTo(pts[i * 2 - 2], pts[i * 2 - 1]); x.lineTo(pts[i * 2], pts[i * 2 + 1]); x.stroke(); }
-    x.globalAlpha = 1;
-  }
-  // stars around the cursor join up into a constellation
-  drawLinks() {
-    const m = this.mouse, x = this.x; if (!m) return;
-    const near = []; for (const p of this.stars) { const px = p.x + p.ox, py = p.y + p.oy, d = Math.hypot(px - m.x, py - m.y); if (d < 270) near.push([px, py, 1 - d / 270]); }
-    x.lineWidth = 1; x.strokeStyle = rgba('cyan', 1);
-    for (let i = 0; i < near.length; i++) for (let j = i + 1; j < near.length; j++) {
-      const a = near[i], b = near[j], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (d > 170) continue;
-      x.globalAlpha = Math.min(0.55, (1 - d / 170) * Math.min(a[2], b[2]) * 1.6); x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke();
-    }
     x.globalAlpha = 1;
   }
   // soft glow around the pointer plus a short faint trail behind it
@@ -249,6 +303,11 @@ export class UIFx {
         x.strokeStyle = rgba(p.c, a * 0.7); x.lineWidth = 1.4 * p.s; x.beginPath(); x.moveTo(px, py); x.lineTo(px - ux * len, py - uy * len); x.stroke();
       }
       x.drawImage(this.sprites[p.c], px - s, py - s, s * 2, s * 2);
+      // near the cursor a star flares into a sparkle; the closest layer also glints by itself at the top of its twinkle
+      const md = m ? Math.hypot(px - m.x, py - m.y) : 1e9, hot = Math.max(0, 1 - md / 280);
+      p.hot = (p.hot || 0) + (hot - (p.hot || 0)) * Math.min(1, dt * 7);
+      const gl = Math.max(p.hot, p.li === 2 ? Math.max(0, Math.sin(p.tw) - 0.6) * 1.6 : 0);
+      if (gl > 0.03) { const g = (10 + 20 * gl) * (0.6 + p.s * 0.5); x.globalAlpha = Math.min(1, gl * 1.3); x.drawImage(this.glints[p.c], px - g, py - g, g * 2, g * 2); }
     }
   }
 }
