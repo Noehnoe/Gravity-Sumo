@@ -52,22 +52,24 @@ export class Game {
       const cas = settings.casualMusic !== false;
       if (this.audio.casual !== cas) { this.audio.casual = cas; if (this.audio.score?.track) this.audio.score.switchStyle(cas); else if (this.audio.score) this.audio.score.casual = cas; }
     }
-    // favourite match track changed mid-match (pause menu): switch now if the arena track is playing
-    if (this.mode === 'match' && this.arenaTrack) {
-      const want = this.matchTrack();
-      if (want !== this.arenaTrack) { const playing = this.audio?.track?.name === this.arenaTrack; this.arenaTrack = want; if (playing) this.audio.music(want); }
+    // soundtrack changed (Settings, in menus or the pause menu): switch right away, unless a
+    // one-off event track (match point, sudden death, podium) is playing; the next scene picks it up then
+    const fav = settings.favTrack;
+    if (this.audio && this.favPrev !== undefined && fav !== this.favPrev && this.sceneBase) {
+      const was = this.sceneTrack(this.sceneBase, this.favPrev);
+      if (!this.audio.track || this.audio.track.name === was || this.audio.wantTrack === was) this.audio.music(this.sceneTrack(this.sceneBase));
     }
+    this.favPrev = fav;
     if (this.audio && this.audio.theme !== mt) { // music style: swap the menu theme / seasonal percussion live
       this.audio.theme = mt; if (this.audio.score) this.audio.score.theme = mt;
       const n = this.audio.track?.name; if (n) { this.audio.track.name = '_'; this.audio.music(n); } // also swaps the in-match track
     }
   }
 
-  // in-match track: the player's favourite (exact track) or the arena's track in the current style
-  matchTrack() {
-    const fav = settings.favTrack;
-    return fav && fav !== 'auto' && SCORE[fav] ? '=' + fav : (this.matchCfg?.arena || 'moon');
-  }
+  // in-match scene: the arena's track in the current style (sceneTrack swaps in the favourite)
+  matchTrack() { return this.matchCfg?.arena || 'moon'; }
+  // the chosen soundtrack replaces every scene track (menu, lobby, arena); event tracks stay
+  sceneTrack(base, fav = settings.favTrack) { return fav && fav !== 'auto' && SCORE[fav] ? '=' + fav : base; }
 
   pickStyle(not) {
     const ids = Object.keys(MUSIC_STYLES).filter((k) => k !== not);
@@ -76,8 +78,9 @@ export class Game {
   announceStyle() { const l = MUSIC_STYLES[this.randomStyle]?.label; if (l) this.emit('toast', `🎲 Music: ${l}`); }
   // Start a scene's music. With the Random style a new style is rolled whenever the scene changes
   // (title, lobby, a new match); inside a match every track keeps that match's style.
-  playMusic(name) {
+  playMusic(base) {
     const A = this.audio; if (!A) return;
+    this.sceneBase = base; const name = this.sceneTrack(base);
     if (settings.musicTheme === 'random' && A.track?.name !== name) {
       this.randomStyle = this.pickStyle(this.randomStyle);
       A.theme = this.randomStyle; if (A.score) A.score.theme = this.randomStyle;
@@ -193,7 +196,7 @@ export class Game {
     const need = (this.matchCfg?.roundsToWin || view.roundsToWin || 5) - 1;
     if (e.type === 'roundStart') {
       const point = Object.values(view.scores || {}).some((sc) => sc >= need);
-      A.music(point ? 'matchPoint' : this.arenaTrack);
+      A.music(point ? 'matchPoint' : this.sceneTrack(this.arenaTrack));
     } else if (e.type === 'suddenDeath') { A.music('sudden'); if (A.score) A.score.intensity = 0.6; }
     else if (e.type === 'ko' && view.phase === 'play' && !e.final) {
       const alive = view.players.filter((p) => p.state === 'alive').length;
