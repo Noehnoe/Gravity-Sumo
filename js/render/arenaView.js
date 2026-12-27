@@ -103,7 +103,7 @@ function surfaceMaterial(theme, R) {
         float glint = ss(0.42, 0.7, vnoise(vLoc * 1.1 + uTime * 0.12));
         em += uEdge * (ss(0.07, 0.0, e) * (0.12 + 0.4 * glint) + burn * hot * 1.5);
         em += mix(uEdge, vec3(1.0, 0.12, 0.08), 0.75) * ss(2.6, 0.0, e) * uDanger * (0.18 + 0.18 * sin(uTime * (6.0 + uSD * 8.0)));
-        if (uIce > 0.5) { float gl = pow(max(hash12(floor(vLoc * 22.0)), 0.0), 140.0) * (0.5 + 0.5 * sin(uTime * 4.0 + n3 * 20.0)); em += vec3(0.8, 0.95, 1.0) * gl * 1.6; }
+        if (uIce > 0.5) { float gl = pow(max(hash12(floor(vLoc * 22.0)), 0.0), 520.0) * (0.5 + 0.5 * sin(uTime * 4.0 + n3 * 20.0)); em += vec3(0.8, 0.95, 1.0) * gl * 1.6; }
         totalEmissiveRadiance += em;
       `);
   };

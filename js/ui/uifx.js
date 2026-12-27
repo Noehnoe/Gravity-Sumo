@@ -75,7 +75,7 @@ export class UIFx {
     this.dpr = Math.min(devicePixelRatio || 1, 1.5);
     this.w = innerWidth; this.h = innerHeight;
     for (const c of [this.cv, this.cf]) { c.width = Math.round(this.w * this.dpr); c.height = Math.round(this.h * this.dpr); }
-    const n = this.reduced ? 0 : Math.round(Math.min(64, Math.max(22, (this.w * this.h) / 19000)));
+    const n = this.reduced ? 0 : Math.round(Math.min(30, Math.max(12, (this.w * this.h) / 40000)));
     this.stars = [];
     LAYERS.forEach((L, li) => { for (let i = 0; i < Math.round(n * L.share); i++) this.stars.push(this.newStar(li, true)); });
   }

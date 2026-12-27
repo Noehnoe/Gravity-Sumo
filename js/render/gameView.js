@@ -83,7 +83,7 @@ export class GameView {
     // change recompiled it (a visible stall in the lobby)
     const pm = (this.pmrem ||= new THREE.PMREMGenerator(this.r.gl));
     const envScene = new THREE.Scene();
-    const sky = new Sky(envScene); sky.build(this.arenaDef.theme, { stars: 0.3 });
+    const sky = new Sky(envScene); sky.build(this.arenaDef.theme, { stars: 0.3, env: true });
     sky.update(0, new THREE.PerspectiveCamera());
     const hemi = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(this.arenaDef.theme.rim).multiplyScalar(0.25), side: THREE.BackSide }));
     envScene.add(hemi);

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLSL_NOISE, softTexture } from './materials.js';
 import { rng } from '../core/util.js';
+import { Traffic } from './traffic.js';
 
 const NEBULA_VS = `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w * 0.9999; }`;
 const NEBULA_FS = /* glsl */`
@@ -147,7 +148,7 @@ export class Sky {
       uniforms: { uTime: { value: 0 }, uScale: { value: 1 } },
     });
     const r = rng(1234);
-    const count = Math.floor(6500 * (quality?.stars ?? 1));
+    const count = Math.floor(2400 * (quality?.stars ?? 1));
     const B1 = VIEW_DIR.clone(), B2 = new THREE.Vector3().crossVectors(BAND_N, B1).normalize(), tmp = new THREE.Vector3();
     const pos = new Float32Array(count * 3), size = new Float32Array(count), ph = new Float32Array(count), col = new Float32Array(count * 3);
     const palette = [[1, 1, 1], [0.75, 0.85, 1], [1, 0.85, 0.7], [0.9, 0.75, 1], [0.7, 1, 1]];
@@ -234,12 +235,13 @@ export class Sky {
     });
     // shooting stars
     this.meteorTex = this.meteorTex || meteorTexture();
-    this.meteors = Array.from({ length: 2 }, () => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.meteorTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 })); m.visible = false; g.add(m); return { m, t: 0, life: 0, v: new THREE.Vector3() }; });
-    this.meteorCd = 2;
+    this.meteors = Array.from({ length: 9 }, () => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.meteorTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 })); m.visible = false; g.add(m); return { m, t: 0, life: 0, v: new THREE.Vector3() }; });
+    this.meteorCd = 2; this.shower = 0;
+    this.traffic = quality?.env ? null : new Traffic(g, theme, quality?.name === 'low');
 
     // close-by drifting space dust (sells depth/motion)
     // Animated entirely on the GPU: mostly purple/violet/magenta motes plus some in the arena's accent colour.
-    const dn = Math.floor(2200 * Math.min(1.2, quality?.particles ?? 1));
+    const dn = Math.floor(1100 * Math.min(1.2, quality?.particles ?? 1));
     const dpos = new Float32Array(dn * 3), dcol = new Float32Array(dn * 3), dsz = new Float32Array(dn), dph = new Float32Array(dn);
     const pal = [0x9b4dff, 0xc77dff, 0x7a3cff, 0xff5fd2, 0x6f5bff, theme.edge, theme.nebulaB].map((c) => new THREE.Color(c));
     for (let i = 0; i < dn; i++) {
@@ -285,6 +287,7 @@ export class Sky {
     this.planetMat.uniforms.uTime.value = this.t;
     this.planet.rotation.y += dt * 0.01;
     if (this.moon) this.moon.rotation.y += dt * 0.006;
+    if (this.traffic) { this.traffic.update(dt, camera); if (this.traffic.shower) { this.traffic.shower = false; this.shower = 14; this.showerA = (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.5; this.meteorCd = 0; } }
     this.updateMeteors(dt, camera);
     // dome follows camera so it is effectively at infinity
     this.dome.position.copy(camera.position); this.stars.position.copy(camera.position);
@@ -299,10 +302,14 @@ export class Sky {
     for (const s of this.meteors) {
       if (s.life <= 0) {
         if (this.meteorCd > 0) continue;
-        this.meteorCd = 2.5 + Math.random() * 4;
-        const az = (Math.random() - 0.5) * 1.6, el = -0.4 - Math.random() * 0.75;
-        s.m.position.copy(camera.position).addScaledVector(skyDir(az, el), 240);
-        const a = Math.random() * Math.PI * 2; s.v.set(Math.cos(a), Math.sin(a) * 0.4, Math.sin(a)).normalize().multiplyScalar(180 + Math.random() * 120);
+        const rain = this.shower > 0; if (rain) this.shower--; // a shower: many in a row, all falling the same way
+        this.meteorCd = rain ? 0.08 + Math.random() * 0.22 : 1.8 + Math.random() * 3;
+        // start somewhere on screen, mostly in the open sky beside the arena, and streak across the view
+        const h = Math.tan(camera.fov * Math.PI / 360) * 240, w = h * camera.aspect, e = camera.matrixWorld.elements;
+        const edge = Math.random() < 0.75, sd = Math.random() < 0.5 ? -1 : 1, sx = sd * w * (edge ? 0.68 + Math.random() * 0.3 : Math.random() * 0.68), sy = (edge ? Math.random() * 1.3 - 0.2 : 0.7 + Math.random() * 0.35) * h;
+        s.m.position.set(sx, sy, -240).applyMatrix4(camera.matrixWorld);
+        const a = rain ? this.showerA + (Math.random() - 0.5) * 0.15 : (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.9; const c = Math.cos(a), d = edge ? -1.3 : -0.35;
+        s.v.set(e[0] * c + e[4] * d, e[1] * c + e[5] * d, e[2] * c + e[6] * d).normalize().multiplyScalar(150 + Math.random() * 110);
         s.life = s.t = 0.55 + Math.random() * 0.35; s.m.visible = true;
       }
       s.t -= dt; if (s.t <= 0) { s.life = 0; s.m.visible = false; continue; }
@@ -310,7 +317,7 @@ export class Sky {
       // align the streak with its on-screen motion
       _a.copy(s.m.position).project(camera); _b.copy(s.m.position).addScaledVector(s.v, 0.02).project(camera);
       s.m.material.rotation = Math.atan2(_b.y - _a.y, (_b.x - _a.x) * camera.aspect);
-      const k = s.t / s.life; s.m.material.opacity = Math.sin(k * Math.PI) * 0.95; s.m.scale.set(22, 0.9, 1);
+      const k = s.t / s.life; s.m.material.opacity = Math.sin(k * Math.PI) * 0.95; s.m.scale.set(30, 1.3, 1);
     }
   }
 
