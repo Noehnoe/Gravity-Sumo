@@ -1,13 +1,18 @@
 // Visual arena: displaced planetoid surface with energy hex-grid, burning shrink edge,
 // rocky underside, impact ripples, twin-moon light bridge, orbiting debris.
 import * as THREE from 'three';
-import { GLSL_NOISE, neonMat, softTexture, fixNormals } from './materials.js';
+import { GLSL_NOISE, neonMat, softTexture, fixNormals, matTier } from './materials.js';
 import { rng, makeNoise2, lerp, clamp } from '../core/util.js';
 
 const MAX_RIP = 8;
 
+// Relief: slopes are worked out in the rock's own space and applied along its axes in view space (vAx/vAy/vAz).
+// (Screen-space derivatives, the usual shortcut, sprinkle wrong pixels along every triangle edge.)
+const AXES_VARY = 'varying vec3 vAx, vAy, vAz;';
+const AXES_SET = 'vAx = normalMatrix * vec3(1.0, 0.0, 0.0); vAy = normalMatrix * vec3(0.0, 1.0, 0.0); vAz = normalMatrix * vec3(0.0, 0.0, 1.0);';
+
 function surfaceMaterial(theme, R) {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: theme.ice ? 0.22 : 0.86, metalness: theme.ice ? 0.05 : 0.0, envMapIntensity: theme.ice ? 0.55 : 0.18 });
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: theme.ice ? 0.46 : 0.86, metalness: theme.ice ? 0.05 : 0.0, envMapIntensity: theme.ice ? 0.55 : 0.18 });
   const U = {
     uR: { value: R }, uRmax: { value: R }, uTime: { value: 0 }, uDanger: { value: 0 }, uSD: { value: 0 },
     uRock: { value: new THREE.Color(theme.rock) }, uRock2: { value: new THREE.Color(theme.rock2) },
@@ -20,14 +25,18 @@ function surfaceMaterial(theme, R) {
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute float aH;\nvarying vec2 vLoc;\nvarying vec3 vWp;\nvarying float vH;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvLoc = position.xz; vH = aH; vWp = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+      .replace('#include <common>', `#include <common>\nattribute float aH;\nvarying vec2 vLoc;\nvarying vec3 vWp;\nvarying float vH;\n${AXES_VARY}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvLoc = position.xz; vH = aH; vWp = (modelMatrix * vec4(transformed, 1.0)).xyz; ${AXES_SET}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform float uR, uRmax, uTime, uDanger, uSD, uIce, uFlick; uniform vec3 uRock, uRock2, uGrid, uEdge;
         uniform vec4 uRip[${MAX_RIP}]; uniform vec3 uRipCol[${MAX_RIP}];
-        varying vec2 vLoc; varying vec3 vWp; varying float vH;
+        varying vec2 vLoc; varying vec3 vWp; varying float vH; ${AXES_VARY}
         ${GLSL_NOISE}
+        // which chunk of stone this point belongs to: xy = its random tilt, z = its tone
+        vec3 facet(vec2 p){ vec2 c = floor(p), f = fract(p), best = c; float d = 9.0;
+          for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 o = vec2(float(i), float(j)), id = c + o, q = o + vec2(hash12(id), hash12(id + 57.3)) - f; float dd = dot(q, q); if (dd < d) { d = dd; best = id; } }
+          return vec3(hash12(best + 11.7), hash12(best + 91.1), hash12(best + 33.9)) - vec3(0.5, 0.5, 0.0); }
         float hexEdge(vec2 p){ const vec2 s = vec2(1.0, 1.7320508); vec4 hC = floor(vec4(p, p - vec2(0.5, 1.0)) / s.xyxy) + 0.5;
           vec4 h = vec4(p - hC.xy * s, p - (hC.zw + 0.5) * s); vec2 g = dot(h.xy, h.xy) < dot(h.zw, h.zw) ? h.xy : h.zw;
           vec2 a = abs(g); return 0.5 - max(dot(a, s * 0.5), a.x); }
@@ -40,10 +49,26 @@ function surfaceMaterial(theme, R) {
         float n1 = fbm(vLoc * 0.28 + 3.0), n2 = fbm(vLoc * 1.7), n3 = vnoise(vLoc * 9.0);
         vec3 rock = mix(uRock, uRock2, smoothstep(0.25, 0.8, n1));
         rock *= 0.72 + 0.45 * n2 + 0.1 * n3;
-        rock *= 1.0 + vH * 3.0; // crater bowls darker, rims brighter
-        if (uIce > 0.5) { rock = mix(rock, vec3(0.42, 0.66, 0.85), smoothstep(0.6, 0.9, n2) * 0.45); }
+        rock *= 1.0 + clamp(vH, -0.12, 0.12) * 3.0; // crater bowls darker, rims brighter
+        // solid rough stone like the island's: chiselled facets, each tilted its own way, over broad humps and fine pitting (no lines)
+        vec2 wp = vLoc + (vec2(vnoise(vLoc * 0.9 + 70.0), vnoise(vLoc * 0.9 + 40.0)) - 0.5) * 0.8;
+        const vec2 ex = vec2(0.2, 0.0);
+        vec2 p1 = wp * 1.15 + 12.0, p3 = vLoc * 6.5 + 3.0;
+        float h1 = vnoise(p1), h3 = vnoise(p3);
+        vec3 fa = facet(wp * 0.8), fb = facet(wp * 2.1 + 19.0);
+        vec2 slope = fa.xy * 0.75 + fb.xy * 0.6
+                   + (vec2(vnoise(p1 + ex.xy), vnoise(p1 + ex.yx)) - h1) * 1.6
+                   + (vec2(vnoise(p3 + ex.xy), vnoise(p3 + ex.yx)) - h3) * 0.6;
+        float chip = fb.z;
+        rock *= 0.55 + 0.34 * h1 + 0.26 * fa.z + 0.3 * fb.z + 0.22 * h3; // every chunk a slightly different shade
+        // the rim: worn pale stone with dark bites chipped out of it
+        float re = uR - rl, bite = vnoise(vLoc * 2.6 + 5.0) * 0.7 + vnoise(vLoc * 6.0) * 0.3;
+        rock = mix(rock, mix(rock, uRock2, 0.6) * (0.9 + 0.6 * chip), ss(0.55, 0.1, re));
+        rock *= 1.0 - 0.6 * ss(0.5, 0.0, re + (bite - 0.5) * 1.3);
         diffuseColor.rgb = rock;
       `)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = normalize(normal - vAx * slope.x - vAz * slope.y);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = clamp(roughnessFactor + (n2 - 0.5) * 0.3, 0.05, 1.0);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -54,7 +79,7 @@ function surfaceMaterial(theme, R) {
         float cell = hexId(gp);
         float shimmer = 0.5 + 0.5 * sin(uTime * 1.3 + cell * 40.0);
         float patchM = smoothstep(0.42, 0.72, fbm(vLoc * 0.18 + uTime * 0.03));
-        vec3 em = uGrid * line * (0.025 + 0.11 * shimmer * patchM);
+        vec3 em = uGrid * line * (0.05 + 0.15 * shimmer * patchM);
         // dohyo ring painted near the current boundary + centre mark
         float ring = exp(-sq((rl - (uR - 1.05)) * 9.0)) * 0.55;
         em += uEdge * ring * (0.6 + 0.4 * sin(uTime * 3.0));
@@ -73,13 +98,72 @@ function surfaceMaterial(theme, R) {
         float e = uR - rl;
         float burnN = vnoise(vec2(atan(vLoc.y, vLoc.x + 1e-5) * 18.0, uTime * 2.0)) * 0.25;
         float burn = ss(0.45 + burnN, 0.0, e);
-        em += uEdge * burn * (1.0 + uFlick * 1.6);
+        // calm: bare broken stone with a hairline of light glinting in places; it only burns while the rim is crumbling
+        float hot = clamp(uFlick * 0.9 + uDanger * 0.35, 0.0, 1.0);
+        float glint = ss(0.42, 0.7, vnoise(vLoc * 1.1 + uTime * 0.12));
+        em += uEdge * (ss(0.07, 0.0, e) * (0.12 + 0.4 * glint) + burn * hot * 1.5);
         em += mix(uEdge, vec3(1.0, 0.12, 0.08), 0.75) * ss(2.6, 0.0, e) * uDanger * (0.18 + 0.18 * sin(uTime * (6.0 + uSD * 8.0)));
         if (uIce > 0.5) { float gl = pow(max(hash12(floor(vLoc * 22.0)), 0.0), 140.0) * (0.5 + 0.5 * sin(uTime * 4.0 + n3 * 20.0)); em += vec3(0.8, 0.95, 1.0) * gl * 1.6; }
         totalEmissiveRadiance += em;
       `);
   };
   m.customProgramCacheKey = () => 'arenaSurface';
+  return m;
+}
+
+// Rock for the island and its loose pieces: layered strata, grain, a pale crust under the rim
+// and energy veins in the grid colour that pulse down from the platform. `main` = the big island body.
+const rockTime = { value: 0 };
+function rockMaterial(th, o = {}, main = false) {
+  const m = neonMat({ color: 0xffffff, roughness: 0.93, rim: th.rim, rimStrength: 0.3, rimPower: 3.2, ...o });
+  const lite = matTier() === 'lite', base = m.onBeforeCompile, key = m.customProgramCacheKey();
+  const U = { uRock: { value: new THREE.Color(th.rock) }, uRock2: { value: new THREE.Color(th.rock2) }, uVein: { value: new THREE.Color(th.edge).lerp(new THREE.Color(th.grid), 0.45) }, uIce: { value: th.ice ? 1 : 0 }, uTime: rockTime };
+  m.onBeforeCompile = (sh, ren) => {
+    base(sh, ren); Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vRp; ${AXES_VARY}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vRp = position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)) + float(gl_InstanceID) * 3.7;
+        #else
+          vRp = position;
+        #endif
+        ${AXES_SET}`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        uniform vec3 uRock, uRock2, uVein; uniform float uIce, uTime; varying vec3 vRp; ${AXES_VARY}
+        ${GLSL_NOISE}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float rn1 = vnoise3(vRp * 0.55 + 5.0), rn2 = vnoise3(vRp * vec3(1.9, 2.6, 1.9)), rn3 = ${lite ? '0.5' : 'vnoise3(vRp * 6.5)'};
+        // strata: warped layers of uneven thickness, each with its own tone and a dark seam below it
+        float sy = vRp.y * 1.55 + rn1 * 2.6 + rn2 * 0.35, layer = floor(sy), lf = sy - layer;
+        float tone = hash12(vec2(layer, 7.3));
+        float seam = ss(0.0, 0.14, lf) * ss(1.0, 0.93, lf);
+        // path of the energy veins: thin ridges of a warped noise field
+        vec3 cp = vRp * vec3(0.95, 0.6, 0.95) + (rn2 - 0.5) * 0.9;
+        float cr = abs(vnoise3(cp + 21.0) - 0.5);
+        vec3 rk = mix(uRock * 0.75, uRock2 * 1.05, clamp(tone * 0.6 + rn1 * 0.55 - 0.1, 0.0, 1.0));
+        rk *= 0.5 + 0.62 * rn2 + 0.32 * rn3;
+        rk *= 0.42 + 0.58 * seam;
+        ${main ? `float crust = ss(-0.95 - rn2 * 0.9, -0.3, vRp.y);
+        rk = mix(rk, mix(uRock, uRock2, 0.75) * (0.75 + 0.7 * rn2), crust * 0.7);
+        rk *= mix(1.0, 0.55, ss(-3.0, -13.0, vRp.y)); // the tip sinks into shade
+        rk *= mix(0.4, 1.0, ss(-0.1, -2.4, vRp.y)); // shadow under the platform's lip: shows where the footing ends` : ''}
+        // ice: frosted ledges and deep blue hollows
+        rk = mix(rk, vec3(0.5, 0.74, 0.92) * (0.7 + 0.5 * rn3), uIce * 0.6 * ss(0.5, 0.85, rn2 * 0.6 + tone * 0.45) * seam);
+        diffuseColor.rgb *= rk;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance *= 0.55 + 0.7 * rn2 * seam;
+        ${main ? `float vp = ss(0.5, 0.72, rn1 + 0.08 * sin(uTime * 0.4));
+        float pulse = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(vRp.y * 1.1 + uTime * 1.5 + rn1 * 5.0), 3.0);
+        totalEmissiveRadiance += uVein * (ss(0.02, 0.002, cr) * 1.5 + ss(0.09, 0.0, cr) * 0.16) * vp * pulse;` : ''}
+        ${lite ? '' : `if (uIce > 0.5) { float gl = pow(hash13(floor(vRp * 16.0)), 110.0); totalEmissiveRadiance += vec3(0.8, 0.95, 1.0) * gl * (0.5 + 0.5 * sin(uTime * 3.0 + rn1 * 40.0)); }`}`);
+    // relief on the island body (the loose pieces are faceted already)
+    if (main && !lite) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { vec3 rq = vRp * vec3(1.9, 2.6, 1.9); const vec2 e = vec2(0.22, 0.0);
+          vec3 gr = (vec3(vnoise3(rq + e.xyy), vnoise3(rq + e.yxy), vnoise3(rq + e.yyx)) - rn2) * 2.4;
+          gr.y += (ss(0.16, 0.0, lf) - ss(0.9, 1.0, lf)) * 0.5; // layers step in and out at their seams
+          normal = normalize(normal - vAx * gr.x - vAy * gr.y - vAz * gr.z); }`);
+  };
+  m.customProgramCacheKey = () => `${key}rock${main ? 'M' : ''}${lite ? 'L' : ''}`;
   return m;
 }
 
@@ -95,7 +179,7 @@ function buildSurfaceGeometry(R, seed) {
   const pos = g.attributes.position; const H = new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
-    let h = n(x * 0.25, z * 0.25) * 0.05 + n(x * 1.2, z * 1.2) * 0.015;
+    let h = n(x * 0.25, z * 0.25) * 0.05 + n(x * 1.2, z * 1.2) * 0.03 - Math.abs(n(x * 2.1 + 30, z * 2.1)) * 0.05;
     for (const c of craters) {
       const d = Math.hypot(x - c.x, z - c.z) / c.r;
       if (d < 1.4) h += (d < 1 ? -(1 - d * d) * 0.11 : 0) + Math.exp(-Math.pow((d - 1) * 5, 2)) * 0.05;
@@ -121,7 +205,11 @@ const islandRad = (R, t) => {
 function islandBump(n, R, p) {
   const { x, y, z } = p, rho = Math.hypot(x, z) || 1, ca = x / rho, sa = z / rho, depth = -y / R;
   const k = 1 + (n(ca * 2.5 + y * 0.28, sa * 2.5 - y * 0.28) * 0.35 + n(ca * 7 + y * 0.9, sa * 7 - y * 0.9) * 0.12) * Math.min(1, depth * 4);
-  return p.set(x * k, y * (1 + n(x * 0.3, z * 0.3) * 0.15 * depth), z * k);
+  // ledges: each layer juts out at its top and cuts back underneath; plus chunky knobs
+  const l = depth * 8 + n(ca * 2 + 9, sa * 2) * 1.6, f = l - Math.floor(l), ledge = f < 0.8 ? 1 - f / 0.8 : (f - 0.8) / 0.2;
+  const knob = Math.abs(n(ca * 15 + y * 1.7, sa * 15 - y * 1.7)), fine = Math.min(1, depth * 9);
+  const k2 = k + ((ledge - 0.5) * 0.07 + (0.2 - knob) * 0.13) * fine;
+  return p.set(x * k2, y * (1 + n(x * 0.3, z * 0.3) * 0.15 * depth), z * k2);
 }
 
 // The floating island under each platform: hanging rock spikes, glowing crystals, a core glow and hovering rubble.
@@ -129,7 +217,7 @@ function buildIsland(g, R, th, seed) {
   const rr = rng(seed * 13 + 3);
   const extras = { bob: [] };
   const n = makeNoise2(seed + 7), onRock = (a, t) => { const q = islandRad(R, t); return islandBump(n, R, new THREE.Vector3(Math.cos(a) * q, -0.02 - t * R * ISLAND_DEPTH, Math.sin(a) * q)); };
-  const rockM = neonMat({ color: th.rock, roughness: 0.92, flat: true, rim: th.rim, rimStrength: 0.5, rimPower: 2.4, emissive: th.rock2, emissiveIntensity: 0.05 });
+  const rockM = rockMaterial(th, { flat: true, emissive: th.rock2, emissiveIntensity: 0.05 });
   // stalactites
   const sGeo = new THREE.ConeGeometry(1, 1, 6, 1); sGeo.rotateX(Math.PI); sGeo.translate(0, -0.5, 0);
   const nS = 26, stal = new THREE.InstancedMesh(sGeo, rockM, nS);
@@ -141,6 +229,23 @@ function buildIsland(g, R, th, seed) {
     stal.setMatrixAt(i, _d.matrix);
   }
   g.add(stal);
+  // boulders wedged into the rock face, and a fringe of small spikes (icicles on the comet) under the rim
+  const nB2 = matTier() === 'lite' ? 24 : 64, boul = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), rockM, nB2);
+  for (let i = 0; i < nB2; i++) {
+    const s = (0.16 + Math.pow(rr(), 2) * 0.62) * (R / 10) * 1.3;
+    _d.position.copy(onRock(rr() * Math.PI * 2, 0.07 + rr() * 0.8)); _d.position.multiplyScalar(1 - s * 0.25 / R);
+    _d.rotation.set(rr() * 6, rr() * 6, rr() * 6); _d.scale.set(s, s * (0.6 + rr() * 0.5), s * (0.7 + rr() * 0.5)); _d.updateMatrix();
+    boul.setMatrixAt(i, _d.matrix);
+  }
+  g.add(boul);
+  const nF = matTier() === 'lite' ? 30 : 84, fringe = new THREE.InstancedMesh(sGeo, rockM, nF);
+  for (let i = 0; i < nF; i++) {
+    const a = ((i + rr() * 0.9) / nF) * Math.PI * 2;
+    _d.position.copy(onRock(a, 0.05 + rr() * 0.1)); _d.position.y += 0.12;
+    const w = 0.07 + rr() * 0.13; _d.rotation.set((rr() - 0.5) * 0.2, rr() * 6, (rr() - 0.5) * 0.2); _d.scale.set(w, (0.35 + Math.pow(rr(), 2) * 1.3) * (R / 10) * 1.2, w); _d.updateMatrix();
+    fringe.setMatrixAt(i, _d.matrix);
+  }
+  g.add(fringe);
   // glowing crystal clusters poking out of the rock (purple + arena accent)
   const cGeo = new THREE.OctahedronGeometry(1, 0); cGeo.scale(0.32, 1, 0.32);
   const cMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -168,19 +273,33 @@ function buildIsland(g, R, th, seed) {
   g.add(bob); extras.bobMesh = bob;
   return extras;
 }
+// loose pebbles lying on the platform: ankle-high decoration, sorted by distance so the shrinking edge drops them
+function buildPebbles(g, R, th, seed) {
+  const rr = rng(seed * 7 + 41), n = matTier() === 'lite' ? 40 : 130, list = [];
+  for (let i = 0; i < n; i++) {
+    if (i % 4 && list.length) { const c = list[list.length - (i % 4)], a = rr() * 6.283, d = 0.15 + rr() * 0.4; list.push({ x: c.x + Math.cos(a) * d, z: c.z + Math.sin(a) * d, s: 0.03 + rr() * 0.05 }); } // little groups
+    else { const a = rr() * 6.283, d = R * (0.22 + 0.76 * Math.sqrt(rr())); list.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, s: 0.07 + rr() * 0.07 }); }
+  }
+  for (const q of list) q.d = Math.hypot(q.x, q.z) + q.s;
+  list.sort((a, b) => a.d - b.d);
+  const m = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), rockMaterial(th, { flat: true, rimStrength: 0.15 }), n);
+  list.forEach((q, i) => { _d.position.set(q.x, q.s * 0.2, q.z); _d.rotation.set(rr() * 6, rr() * 6, rr() * 6); _d.scale.set(q.s * 1.3, q.s * 0.8, q.s); _d.updateMatrix(); m.setMatrixAt(i, _d.matrix); });
+  m.castShadow = m.receiveShadow = true; g.add(m);
+  return { m, d: list.map((q) => q.d) };
+}
 const _up = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3();
 
 function undersideGeometry(R, seed) {
   // lumpy inverted dome: a planetoid chunk hanging under the arena
   const pts = [];
-  const N = 30;
+  const lite = matTier() === 'lite', N = lite ? 36 : 84;
   for (let i = 0; i <= N; i++) {
     const t = i / N;
     const rad = islandRad(R, t);
     pts.push(new THREE.Vector2(Math.max(0.001, rad), -0.02 - t * R * ISLAND_DEPTH));
   }
   pts.reverse(); // tip → rim: LatheGeometry then winds its faces outward (rim → tip showed the inside of the far wall)
-  const SEG = 96, g = new THREE.LatheGeometry(pts, SEG);
+  const SEG = lite ? 96 : 208, g = new THREE.LatheGeometry(pts, SEG);
   const n = makeNoise2(seed + 7);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
@@ -228,16 +347,14 @@ export class ArenaView {
       if (th.ice) this.iceMats.push(mat);
       const top = new THREE.Mesh(buildSurfaceGeometry(R, 11 + i * 31), mat);
       top.receiveShadow = true; g.add(top);
+      const pebbles = buildPebbles(g, R, th, 5 + i);
       const isl = new THREE.Group(); g.add(isl);
-      const under = new THREE.Mesh(undersideGeometry(R, 5 + i), neonMat({ color: th.rock, roughness: 0.95, rim: th.rim, rimStrength: 0.55, rimPower: 2.2, emissive: th.rock2, emissiveIntensity: 0.04 }));
+      const under = new THREE.Mesh(undersideGeometry(R, 5 + i), rockMaterial(th, { emissive: th.rock2, emissiveIntensity: 0.05 }, true));
       under.receiveShadow = false; isl.add(under);
       const island = buildIsland(isl, R, th, 5 + i);
-      // glowing crack veins on underside
-      const veins = new THREE.Mesh(undersideGeometry(R * 1.003, 5 + i), new THREE.MeshBasicMaterial({ color: new THREE.Color(th.edge).multiplyScalar(1.6), wireframe: true, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false }));
-      veins.visible = false; isl.add(veins);
       const curtain = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1.6, 160, 1, true), edgeCurtainMaterial(th.edge));
       curtain.position.y = -0.78; g.add(curtain);
-      this.discs.push({ g, top, mat, under, isl, island, veins, curtain, cx });
+      this.discs.push({ g, top, mat, under, isl, island, pebbles, curtain, cx });
     });
 
     if (def.shape === 'twin') this.buildBridge(def);
@@ -245,7 +362,7 @@ export class ArenaView {
     // orbiting debris ring
     const rr = rng(99);
     const rockGeo = new THREE.IcosahedronGeometry(1, 0);
-    const rockMat = neonMat({ color: th.rock, roughness: 0.9, flat: true, rim: th.rim, rimStrength: 0.6 });
+    const rockMat = rockMaterial(th, { flat: true, rimStrength: 0.45 });
     const n = 40;
     this.orbiters = new THREE.InstancedMesh(rockGeo, rockMat, n);
     this.orbData = [];
@@ -320,11 +437,11 @@ export class ArenaView {
 
   // view: { r, angle, bridge, bridgeWarn, danger, sd }
   update(dt, v) {
-    this.t += dt;
+    this.t += dt; rockTime.value = this.t;
     // Ice Comet behind the menus: a matte frost so the big mirror-like glare doesn't wash out the UI;
     // in a match it eases back to the glossy ice (uniform-only change, no shader rebuild)
     if (this.iceMats?.length) {
-      const k = 1 - Math.exp(-dt * 3), rough = this.menuLook ? 0.8 : 0.22, env = this.menuLook ? 0.06 : 0.55;
+      const k = 1 - Math.exp(-dt * 3), rough = this.menuLook ? 0.8 : 0.46, env = this.menuLook ? 0.06 : 0.55;
       for (const m of this.iceMats) { m.roughness += (rough - m.roughness) * k; m.envMapIntensity += (env - m.envMapIntensity) * k; }
     }
     const def = this.def; if (!def) return;
@@ -336,6 +453,7 @@ export class ArenaView {
       U.uFlick.value = Math.max(0, U.uFlick.value - dt * 2);
       const k = r / R;
       d.isl.scale.set(k, 0.55 + 0.45 * k, k);
+      const P = d.pebbles; let c = P.d.length; while (c && P.d[c - 1] > r - 0.15) c--; P.m.count = c; // the rest fell with the rim
       const I = d.island;
       I.glow.material.opacity = 0.75 + 0.25 * Math.sin(this.t * 1.3 + d.cx);
       for (let j = 0; j < I.bob.length; j++) {
@@ -347,7 +465,7 @@ export class ArenaView {
       I.bobMesh.instanceMatrix.needsUpdate = true;
       d.curtain.scale.set(r, 1, r);
       d.curtain.material.uniforms.uTime.value = this.t;
-      d.curtain.material.uniforms.uI.value = 0.7 + (v.danger || 0) * 0.8;
+      d.curtain.material.uniforms.uI.value = 0.1 + (v.danger || 0) * 0.6 + U.uFlick.value * 0.6;
     }
     // shrinking: shed chunks from the rim
     if (r < this.lastR - 0.001) {
