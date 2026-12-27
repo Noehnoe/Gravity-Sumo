@@ -201,6 +201,7 @@ export class ArenaView {
   }
 
   build(def, quality) {
+    this.iceMats = [];
     this.clear();
     this.def = def; const th = def.theme;
     const R = def.radius;
@@ -208,6 +209,7 @@ export class ArenaView {
     centers.forEach((cx, i) => {
       const g = new THREE.Group(); g.position.x = cx; this.spin.add(g);
       const mat = surfaceMaterial(th, R);
+      if (th.ice) this.iceMats.push(mat);
       const top = new THREE.Mesh(buildSurfaceGeometry(R, 11 + i * 31), mat);
       top.receiveShadow = true; g.add(top);
       const isl = new THREE.Group(); g.add(isl);
@@ -303,6 +305,12 @@ export class ArenaView {
   // view: { r, angle, bridge, bridgeWarn, danger, sd }
   update(dt, v) {
     this.t += dt;
+    // Ice Comet behind the menus: a matte frost so the big mirror-like glare doesn't wash out the UI;
+    // in a match it eases back to the glossy ice (uniform-only change, no shader rebuild)
+    if (this.iceMats?.length) {
+      const k = 1 - Math.exp(-dt * 3), rough = this.menuLook ? 0.8 : 0.22, env = this.menuLook ? 0.06 : 0.55;
+      for (const m of this.iceMats) { m.roughness += (rough - m.roughness) * k; m.envMapIntensity += (env - m.envMapIntensity) * k; }
+    }
     const def = this.def; if (!def) return;
     const R = def.radius, r = v.r ?? R;
     this.spin.rotation.y = -(v.angle || 0);

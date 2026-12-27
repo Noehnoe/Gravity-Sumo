@@ -238,6 +238,7 @@ export class GameView {
   // ------------------------------------------------------------------ per-frame
   update(dt, view) {
     this.t += dt;
+    this.arena.menuLook = this.cam.mode === 'menu' || this.cam.mode === 'select';
     const def = this.arenaDef;
     // hitstop: briefly slows visual-only animation for punch
     this.hitstop = Math.max(0, this.hitstop - dt);
@@ -496,7 +497,7 @@ export class GameView {
       }
       case 'emote': {
         const f = fv(e.s); if (f) f.emote(e.e);
-        A?.ui(['', 'start', 'click', 'swoosh', 'error'][e.e] || 'click');
+        A?.dance(e.e);
         break;
       }
       case 'ko': {

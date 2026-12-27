@@ -34,27 +34,36 @@ export class CameraRig {
     let elev = this.elev, yaw = this.yaw;
     let tx = cx, ty = -0.6, tz = cz + 1.8; // aim a little low + near so the island under the near rim is in frame
 
+    // mouse position over the menus (-1..1, smoothed): the menu camera leans and zooms toward it
+    const pt = this.pointerT || { x: 0, y: 0 }; this.pointer = this.pointer || { x: 0, y: 0 };
+    this.pointer.x = damp(this.pointer.x, this.mode === 'game' ? 0 : pt.x, 2.6, dt); this.pointer.y = damp(this.pointer.y, this.mode === 'game' ? 0 : pt.y, 2.6, dt);
+    const px = this.pointer.x, py = this.pointer.y;
     if (this.mode === 'cine' && this.cine) {
       // slow orbit close-up on a point (final KO / victory)
       this.orbit += dt * (this.cine.spin ?? 0.35);
       tx = this.cine.x; ty = this.cine.y ?? 0.6; tz = this.cine.z;
       dist = this.cine.dist ?? 9; elev = this.cine.elev ?? 0.42; yaw = this.orbit;
     } else if (this.mode === 'menu') {
+      if (this.prevMode === 'select') this.orbit = this.yawS ?? 0; // leaving the lobby: orbit on from here, no jump
       this.orbit += dt * 0.06;
-      tx = 0; ty = 0; tz = 0; dist = (opts.menuDist ?? 30) * fit; elev = 0.55; yaw = this.orbit;
+      tx = 0; ty = 0; tz = 0; dist = (opts.menuDist ?? 30) * fit; elev = 0.55 + py * 0.02; yaw = this.orbit + px * 0.035;
+      // look toward the spot under the mouse (across the screen plane) and dolly in on it
+      tx += Math.cos(yaw) * px * 1.1; tz -= Math.sin(yaw) * px * 1.1; ty -= py * 0.5;
+      dist *= 1 - 0.03 * Math.min(1, Math.hypot(px, py));
     } else if (this.mode === 'select') {
       // fighter framed left of centre on landscape (UI panel on the right), upper half on portrait
       const port = opts.portrait;
-      tx = (opts.selX ?? 0) + (port ? 0 : 2.3); ty = port ? -0.9 : 0.15; tz = opts.selZ ?? 0; dist = port ? 10.5 : 8.2; elev = 0.16; yaw = 0;
+      tx = (opts.selX ?? 0) + (port ? 0 : 2.3) + px * 0.45; ty = (port ? -0.9 : 0.15) - py * 0.3; tz = opts.selZ ?? 0; dist = port ? 10.5 : 8.2; elev = 0.16 + py * 0.05; yaw = px * 0.1;
     }
-    const rate = this.mode === 'game' ? 3.2 : 2.2;
+    this.prevMode = this.mode;
+    const rate = this.mode === 'game' ? 3.2 : this.mode === 'select' ? 3.4 : 2.2;
     this.target.x = damp(this.target.x, tx, rate, dt); this.target.y = damp(this.target.y, ty, rate, dt); this.target.z = damp(this.target.z, tz, rate, dt);
     this.dist = damp(this.dist, dist, this.mode === 'game' ? 1.8 : 2.4, dt);
     this.elevS = damp(this.elevS ?? elev, elev, 2.5, dt);
     // orbit angles accumulate in menus / cinematics; always return by the SHORTEST way round
     // (plain damping unwound every accumulated lap = the camera spinning around mid-fight)
     this.orbit = wrapAngle(this.orbit);
-    this.yawS = this.mode === 'game' ? dampAngle(wrapAngle(this.yawS ?? 0), yaw, 2, dt) : wrapAngle(yaw);
+    this.yawS = this.mode === 'game' || this.mode === 'select' ? dampAngle(wrapAngle(this.yawS ?? 0), yaw, this.mode === 'select' ? 3.4 : 2, dt) : wrapAngle(yaw);
 
     this.punch = damp(this.punch, 0, 6, dt);
     const d = this.dist * (1 - this.punch * 0.12);

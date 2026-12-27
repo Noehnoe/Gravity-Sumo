@@ -680,12 +680,14 @@ export class Music {
   stop() { this.track = null; }
 
   schedule() {
-    const tr = this.track, c = this.a.ctx; if (!tr || !c || c.state !== 'running') return;
+    const tr = this.track, c = this.a.ctx; if (!tr || !c || c.state !== 'running' || tr.paused) return;
     const now = c.currentTime, s16 = 60 / (tr.sc.bpm * (1 + this.intensity * 0.06)) / 4;
-    if (tr.next < now - 0.25) tr.next = now + 0.05; // a real stall (longer than the queue): resync instead of bursting
-    // hidden / covered windows get a deprioritised main thread (late ticks for a second or two at a time):
-    // queue 3 s of music ahead then, so those hiccups never reach the speakers
-    const ahead = document.hidden ? 3 : (document.hasFocus && !document.hasFocus()) ? 1.5 : 0.2;
+    // Never schedule a note in the past: a note that should already have started comes out clipped,
+    // which sounds like crackling. After a stall longer than the queue, skip the missed steps and rejoin in time.
+    if (tr.next < now + 0.02) { const miss = Math.ceil((now + 0.05 - tr.next) / s16); tr.step += miss; tr.next += miss * s16; }
+    // Background tabs (Brave, Chrome energy saving) can pause page code for seconds at a time:
+    // queue 12 s of music whenever the window is hidden or not focused, so those pauses never reach the speakers
+    const ahead = document.hidden || (document.hasFocus && !document.hasFocus()) ? 12 : 0.2;
     while (tr.next < now + ahead) { this.step(tr, tr.step, tr.next, s16); tr.step++; tr.next += s16; }
   }
 

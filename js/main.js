@@ -39,7 +39,9 @@ const audio = new Audio();
 const game = new Game(document.getElementById('gl'), { audio });
 // browsers only start audio after a user gesture — unlock on the first one of any kind
 const unlock = () => audio.unlock();
-for (const ev of ['pointerdown', 'keydown', 'touchstart']) addEventListener(ev, unlock, { passive: true });
+for (const ev of ['pointerdown', 'keydown', 'touchstart', 'mousedown', 'click']) addEventListener(ev, unlock, { passive: true });
+// try right away too: browsers allow sound on load for sites you've played before (otherwise the first gesture starts it)
+audio.unlock();
 const ui = new UI(game);
 window.__gs = { game, ui, settings, THREE: globalThis.__GS_ARENA__ ? null : THREE, renderer: game.renderer, view: game.view, audio }; // debug handle (the Arena bundle leaves out the THREE namespace so unused three.js loaders are dropped)
 

@@ -14,6 +14,9 @@ const _aimV = new THREE.Vector3();
 
 const BG_KEEP = new Set(['roundStart', 'roundEnd', 'matchEnd', 'suddenDeath', 'bridgeBreak', 'puSpawn', 'pickup', 'ko']);
 
+const EXIT_TIME = 1.15; // title → lobby: how long the others take to slide off
+const idlePlayer = (slot, x, y, z, o) => ({ slot, x, y, z, vx: 0, vz: 0, face: 0, state: 'alive', charging: false, charge: 0, pulseCd: 0, dashCd: 0, dashT: 0, heavyT: 0, stunT: 0, shield: false, blink: false, over: false, fallT: 0, hideRing: true, celebrate: false, ...o });
+
 export class Game {
   constructor(canvas, { audio = null } = {}) {
     this.bgEvents = [];
@@ -38,6 +41,7 @@ export class Game {
   applySettings() {
     const q = settings.quality === 'auto' ? (settings.autoQuality && settings.autoQuality !== 'ultra' ? settings.autoQuality : 'high') : settings.quality;
     this.renderer.setQuality(q);
+    document.body.classList.toggle('lowfx', this.renderer.q.name === 'low'); // battery saver: no UI effects (see lively.css)
     this.view.setQuality(this.renderer.q);
     this.view.cam.shakeOn = settings.shake;
     this.audio?.setVolumes(settings.master, settings.music, settings.sfx);
@@ -94,14 +98,33 @@ export class Game {
     this.mode = 'menu';
     this.view.cam.mode = 'menu';
     this.view.clearMatchObjects();
-    this.view.setRoster(FIGHTERS.slice(0, 4).map((f, i) => ({ slot: i, fighter: f.id, name: f.name })), -1);
+    this.exitT = 0;
+    this.view.setArena('ice'); // the title always plays on Ice Comet
+    // your saved fighter is always in the line-up (slot 0: the one the camera goes to on HOST GAME)
+    const mine = FIGHTERS.find((f) => f.id === settings.fighter) || FIGHTERS[0];
+    this.view.setRoster([mine, ...FIGHTERS.filter((f) => f !== mine).slice(0, 3)].map((f, i) => ({ slot: i, fighter: f.id, name: f.name })), 0);
     this.menuT = 0;
     this.playMusic('menu');
     this.emit('mode', 'menu');
   }
 
+  // HOST / PRACTICE from the title: the others slide off the planet while the camera closes in on your
+  // fighter; the lobby line-up takes over when they're gone (see idleView and previewLobby)
+  startExit() {
+    this.exitT = EXIT_TIME; this.exitFrom = null; this.audio?.ui('swoosh');
+  }
+  endExit() {
+    this.exitT = 0; this.lobbyKey = null;
+    if (this.mode !== 'lobby' || !this.session) return;
+    const old = this.view.arenaDef; this.previewLobby(this.session.lobby); const def = this.view.arenaDef;
+    const cx = (d) => (d.shape === 'twin' ? d.offset : 0);
+    this.view.cam.target.x += cx(def) - cx(old); // the stage moved: the camera moves with it, unseen
+    for (const [slot, f] of this.view.fighters) if (slot !== this.session.localSlot) f.onEvent('spawn');
+  }
+
   practice(fighter, opts = {}) {
-    this.closeSession();
+    const fromMenu = this.mode === 'menu';
+    this.closeSession(); if (fromMenu) this.startExit();
     const s = new HostSession({ name: settings.name, fighter, offline: true, botLevel: settings.botLevel });
     // fill with bots for a full arena feel
     for (let i = 1; i < (opts.players || 4); i++) if (s.lobby.slots[i].kind === 'empty') s.addBot(i, settings.botLevel);
@@ -116,7 +139,8 @@ export class Game {
   }
 
   host(fighter) {
-    this.closeSession();
+    const fromMenu = this.mode === 'menu';
+    this.closeSession(); if (fromMenu) this.startExit();
     const s = new HostSession({ name: settings.name, fighter, botLevel: settings.botLevel });
     s.lobby.rounds = settings.rounds; s.lobby.arena = settings.lastArena || 'moon';
     this.attach(s);
@@ -148,7 +172,7 @@ export class Game {
   }
 
   previewLobby(l) {
-    if (!l) return;
+    if (!l || this.exitT > 0) return; // endExit() shows it
     // show the lobby line-up standing on the arena
     const roster = [];
     l.slots.forEach((s, i) => { if (s.kind !== 'empty') roster.push({ slot: i, fighter: s.fighter, name: s.name }); });
@@ -162,7 +186,7 @@ export class Game {
 
   startMatch(cfg, slot) {
     this.mode = 'match';
-    this.lobbyKey = null;
+    this.lobbyKey = null; this.exitT = 0;
     this.view.setArena(cfg.arena);
     this.view.setRoster(cfg.players.map((p) => ({ slot: p.slot, fighter: p.fighter, name: p.name })), slot);
     this.view.clearMatchObjects();
@@ -175,7 +199,7 @@ export class Game {
   }
 
   leave() { this.closeSession(); this.enterMenu(); }
-  closeSession() { if (this.session) { this.session.close(); this.session = null; } this.lobbyKey = null; }
+  closeSession() { if (this.session) { this.session.close(); this.session = null; } this.lobbyKey = null; this.exitT = 0; }
 
   // ------------------------------------------------------------------ loop
   hiddenStep() {
@@ -248,6 +272,8 @@ export class Game {
   // fighters idling on the arena behind menus / in the lobby
   idleView(dt) {
     this.menuT = (this.menuT || 0) + dt;
+    if (this.exitT > 0 && (this.exitT -= dt) <= 0) this.endExit();
+    const exit = this.exitT > 0 ? EXIT_TIME - this.exitT : -1;
     const def = this.view.arenaDef; if (!def) return null;
     const ids = [...this.view.fighters.keys()];
     const local = this.session?.localSlot ?? -1;
@@ -256,6 +282,19 @@ export class Game {
     const cx = def.shape === 'twin' ? def.offset : 0;
     const players = ids.map((slot, i) => {
       let x, z, face;
+      if (exit >= 0) {
+        // start from wherever each fighter stood on the title
+        this.exitFrom ||= new Map(ids.map((id) => { const f = this.view.fighters.get(id); return [id, { x: f.root.position.x, z: f.root.position.z }]; }));
+        const from = this.exitFrom.get(slot) || { x: 0, z: 0 };
+        if (slot === 0) { // yours: glides to the front
+          const k = Math.min(1, exit / 0.8), e = k * k * (3 - 2 * k);
+          return idlePlayer(slot, from.x + (cx - from.x) * e, 0, from.z + (2.2 - from.z) * e, { face: Math.PI / 2 });
+        }
+        // the others: one after another they lose their grip, slide outward and drop off the rim
+        const u = Math.max(0, exit - i * 0.08), d0 = Math.hypot(from.x, from.z) || 1, ux = from.x / d0, uz = from.z / d0;
+        const d = d0 + u * u * 26, v = u * 52, rim = def.radius * 0.98, off = d > rim ? u - Math.sqrt((rim - d0) / 26) : 0;
+        return idlePlayer(slot, ux * d, -off * off * 30, uz * d, { vx: ux * Math.min(14, v), vz: uz * Math.min(14, v), face: Math.atan2(-uz, -ux), state: off > 0 ? 'falling' : 'alive', fallT: off, edge: rim - d });
+      }
       if (lobby && slot === local) { x = cx; z = 2.2; face = Math.PI / 2 + Math.sin(this.menuT * 0.8) * 0.35; }
       else if (lobby) {
         const k = others.indexOf(slot), n = others.length;
@@ -264,19 +303,19 @@ export class Game {
         x = cx + (port ? 0 : -1.6) + t * span; z = -3.6 - Math.abs(t) * 1.4 + (k % 2) * 0.5; face = Math.atan2(2.2 - z, cx - x) + Math.sin(this.menuT + k) * 0.3;
       } else {
         const a = (i / Math.max(1, ids.length)) * Math.PI * 2 + Math.PI * 0.25;
-        const r = def.shape === 'twin' ? 1.8 : def.radius * 0.32;
+        const r = def.shape === 'twin' ? 1.8 : def.radius * (this.mode === 'menu' ? 0.66 : 0.32); // title: wide enough to show beside the menu
         x = cx + Math.cos(a) * r; z = Math.sin(a) * r;
         face = Math.atan2(-z, cx - x) + Math.sin(this.menuT * 0.7 + i) * 0.4;
       }
       const cel = this.mode === 'menu' ? Math.sin(this.menuT * 0.5 + i * 1.7) > 0.93 : (lobby && this.selPop > 0 && slot === local);
-      return { slot, x, y: 0, z, vx: 0, vz: 0, face, state: 'alive', charging: false, charge: 0, pulseCd: 0, dashCd: 0, dashT: 0, heavyT: 0, stunT: 0, shield: false, blink: false, over: false, fallT: 0, hideRing: !lobby, celebrate: cel };
+      return idlePlayer(slot, x, 0, z, { face, hideRing: !lobby, celebrate: cel });
     });
     this.selPop = Math.max(0, (this.selPop || 0) - dt);
     if (lobby && local >= 0) { this.view.cam.mode = 'select'; this.view.camOpts = { selX: cx, selZ: 2.2, portrait: this.renderer.w < this.renderer.h }; }
     else { this.view.cam.mode = 'menu'; this.view.camOpts = { menuDist: def.shape === 'twin' ? 34 : 28 }; }
     return {
       phase: 'menu', phaseT: 0, roundT: 0, round: 0, sd: false, roundWinner: -1, matchWinner: -1, scores: {}, timeScale: 1,
-      arena: { r: def.radius, angle: lobby ? 0 : this.menuT * 0.03, bridge: 1, bridgeWarn: 0 }, players, powerups: [], asteroids: [], wells: [],
+      arena: { r: def.radius, angle: lobby && exit < 0 ? 0 : this.menuT * 0.03, bridge: 1, bridgeWarn: 0 }, players, powerups: [], asteroids: [], wells: [],
     };
   }
   popSelect() { this.selPop = 1.2; const f = this.view.fighters.get(this.session?.localSlot); f?.onEvent('pickup'); }
@@ -303,6 +342,7 @@ export class Game {
     this.pendingQ = null;
     settings.autoQuality = name; saveSettings();
     this.renderer.setQuality(name); this.view.setQuality(this.renderer.q);
+    document.body.classList.toggle('lowfx', name === 'low');
   }
 
   // Troubleshooting link for the local serve.py only: every 2 s post a small status snapshot to /__state

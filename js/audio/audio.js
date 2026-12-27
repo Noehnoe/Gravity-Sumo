@@ -51,9 +51,13 @@ export class Audio {
         this.ticker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
         this.ticker.onmessage = () => this.schedule();
       } catch { this.timer = setInterval(() => this.schedule(), 25); }
-      document.addEventListener('visibilitychange', () => { if (this.ctx && !document.hidden && this.ctx.state !== 'running') this.ctx.resume(); });
+      // if the browser pauses the audio (window unfocused / covered), start it again as soon as it lets us
+      const revive = () => { if (this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume().catch(() => {}); setTimeout(() => this.syncLoop(), 0); };
+      document.addEventListener('visibilitychange', revive); addEventListener('focus', revive); addEventListener('blur', revive);
+      c.addEventListener('statechange', () => { if (c.state !== 'running') setTimeout(revive, 250); else this.schedule(); });
+      if (!globalThis.__GS_ARENA__) this.clockPulse(); // second driver: audio-clock ticks keep the queue full even if worker timers get throttled
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     if (this.wantTrack && !this.track) this.music(this.wantTrack);
   }
   // A silent 50 ms oscillator chain: its 'ended' events come from the audio thread, so they keep
@@ -61,7 +65,7 @@ export class Audio {
   clockPulse() {
     const o = this.ctx.createOscillator(), g = this.ctx.createGain();
     g.gain.value = 0; o.connect(g); g.connect(this.ctx.destination);
-    o.onended = () => { o.disconnect(); g.disconnect(); if (document.hidden) { this.schedule(); for (const f of this.pulseListeners) f(); } this.clockPulse(); };
+    o.onended = () => { o.disconnect(); g.disconnect(); if (document.hidden || !document.hasFocus()) this.schedule(); if (document.hidden) for (const f of this.pulseListeners) f(); this.clockPulse(); };
     const t = this.ctx.currentTime; o.start(t); o.stop(t + 0.05);
   }
   onPulse(f) { this.pulseListeners.push(f); }
@@ -73,8 +77,8 @@ export class Audio {
     this.sfxBus.gain.setTargetAtTime(this.vol.sfx * 0.9, t, 0.05);
   }
   makeNoise() { const c = this.ctx, b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; }
-  impulse(sec, decay) {
-    const c = this.ctx, n = c.sampleRate * sec, b = c.createBuffer(2, n, c.sampleRate);
+  impulse(sec, decay, ctx = this.ctx) {
+    const c = ctx, n = c.sampleRate * sec, b = c.createBuffer(2, n, c.sampleRate);
     for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, decay); }
     return b;
   }
@@ -296,6 +300,15 @@ export class Audio {
     else if (name === 'swoosh') this.noise({ t, a: 0.03, d: 0.2, peak: 0.06, dest: o, type: 'bandpass', f: 500, f2: 2600, q: 1.2 });
   }
 
+  // a short groove under each emote dance
+  dance(id) {
+    if (!this.ok) return; const t = this.ctx.currentTime + 0.02, o = this.chain(0, 0.12), I = this.I;
+    if (id === 1) for (let i = 0; i < 5; i++) { I.kick(t + i * 0.5, 0.35, o); I.clap(t + 0.25 + i * 0.5, 0.25, o); I.marimba([60, 63, 67, 65, 60][i], t + i * 0.5, 0.45, o); I.marimba([72, 75, 79, 77, 72][i], t + i * 0.5 + 0.25, 0.4, o); }
+    else if (id === 2) for (let i = 0; i < 11; i++) { I.pizz(i % 4 === 3 ? 55 : i % 2 ? 60 : 48, t + i * 0.24, 0.5, o); if (i % 2) I.clap(t + i * 0.24, 0.2, o); }
+    else if (id === 3) { this.noise({ t, a: 0.1, d: 0.5, peak: 0.05, dest: o, type: 'bandpass', f: 400, f2: 2400, q: 1.2 }); for (let i = 0; i < 14; i++) I.harp(60 + [0, 3, 5, 7, 10][i % 5] + 12 * (i % 2), t + 0.35 + i * 0.13, 0.4, o); }
+    else if (id === 4) for (let i = 0; i < 4; i++) I.taiko(t + 0.7 * i + 0.5, 0.8, o);
+  }
+
   // ------------------------------------------------------------------ music (see music.js)
   get intensity() { return this.score ? this.score.intensity : 0; }
   set intensity(v) { if (this.score) this.score.intensity = v; }
@@ -304,14 +317,104 @@ export class Audio {
     if (!this.ctx) return;
     if (this.track && this.track.name === name) return;
     const t = this.ctx.currentTime;
+    this.stopLoop(0.4);
     if (this.track) { const old = this.track; old.gain.gain.setTargetAtTime(0, t, 0.4); setTimeout(() => old.gain.disconnect(), 3000); }
-    const gain = this.ctx.createGain(); gain.gain.value = 0; gain.gain.setTargetAtTime(1, t + 0.1, 0.6); gain.connect(this.duck);
+    const first = !this.track; // the very first track comes in at once; later ones crossfade
+    const gain = this.ctx.createGain(); gain.gain.value = 0; gain.gain.setTargetAtTime(1, t + (first ? 0.01 : 0.1), first ? 0.08 : 0.6); gain.connect(this.duck);
     const vs = this.ctx.createGain(); vs.gain.value = 0.38; gain.connect(vs); vs.connect(this.duckSend()); // concert-hall send
     this.track = { name, gain };
     this.duckMusic(false);
     this.score = this.score || new Music(this); this.score.theme = this.theme || 'original'; this.score.casual = this.casual !== false;
     this.score.intensity = 0;
     this.score.play(name, gain);
+    // record this track's background loop once it has settled in (see bakeLoop)
+    clearTimeout(this.bakeT); this.bakeT = setTimeout(() => this.bakeLoop(), 2500);
+  }
+
+  // ------------------------------------------------------------------ background loop
+  // Browsers (Brave above all) slow down or pause a background tab's code and its CPU (Windows efficiency
+  // mode). Live synthesis can't keep up there: it crackles, then stops. So every track also gets recorded
+  // once, offline (on the audio engine's own thread), into a seamless loop; whenever the window is in the
+  // background that recording plays instead. Playing a recording needs no page code and almost no CPU.
+  // Coming back crossfades to the live music at the same spot in the song.
+  inBackground() { return document.hidden || (document.hasFocus && !document.hasFocus()); }
+  loopKey(tr) { return `${tr.name}|${this.score.theme}|${this.score.casual}`; }
+  bakeLoop() {
+    const tr = this.score?.track, c = this.ctx; if (!tr || !c || tr.baking) return;
+    const key = this.loopKey(tr); if (tr.loop && tr.loopKey === key) { this.syncLoop(); return; }
+    tr.baking = true;
+    const s16 = 60 / tr.sc.bpm / 4, MAX = 64;
+    // the loop: the whole song if it fits, otherwise the longest run of whole sections from the top
+    let steps = tr.total;
+    if (steps * s16 > MAX) { steps = 0; for (const x of tr.tl) if ((x.at + x.len) * s16 <= MAX) steps = x.at + x.len; if (!steps) steps = tr.tl[0].len; }
+    // Rendered in short pieces: in one long render every note of the song costs time for the whole length.
+    // Each piece's ringing tail is added onto what follows it (the last one wraps to the start: a seamless loop).
+    const SR = 32000, n = Math.round(steps * s16 * SR), PIECE = 16, tail = 3;
+    const out = c.createBuffer(2, n, SR), theme = this.score.theme, casual = this.score.casual;
+    let nextPiece = 0, left = Math.ceil(steps / PIECE);
+    const piece = () => {
+      if (this.score.track !== tr) { tr.baking = false; return; } // the song changed meanwhile
+      const from = nextPiece; nextPiece += PIECE;
+      if (left <= 0) { if (tr.loop === out) return; tr.baking = false; tr.loop = out; tr.loopSteps = steps; tr.loopS16 = s16; tr.loopKey = key; this.syncLoop(); return; }
+      if (from >= steps) return; // the other lane is finishing the last piece
+      const to = Math.min(steps, from + PIECE);
+      const off = new OfflineAudioContext(2, Math.ceil(((to - from) * s16 + tail) * SR), SR);
+      const bus = off.createGain(); bus.connect(off.destination);
+      const verb = off.createConvolver(); verb.buffer = this.impulse(1.4, 2.6, off); const wet = off.createGain(); wet.gain.value = 0.38 * 0.5;
+      bus.connect(wet); wet.connect(verb); verb.connect(off.destination);
+      const m = new Music({ ctx: off, I: new Instruments(off, this.noiseBuf) });
+      m.theme = theme; m.casual = casual; m.intensity = 0; m.play('=' + tr.name, bus);
+      for (let k = from; k < to; k++) m.step(m.track, k, (k - from) * s16, s16);
+      off.startRendering().then((buf) => {
+        const at = Math.round(from * s16 * SR);
+        for (let ch = 0; ch < 2; ch++) { const src = buf.getChannelData(ch), dst = out.getChannelData(ch); for (let i = 0, p = at; i < src.length; i++) { dst[p] += src[i]; if (++p >= n) p = 0; } }
+        left--; piece();
+      }).catch(() => { tr.baking = false; });
+    };
+    piece(); setTimeout(piece, 30); // two lanes side by side
+  }
+  // background → play the recording; foreground → back to live (called on focus / visibility changes)
+  syncLoop() {
+    if (!this.ctx || this.ctx.state === 'closed') return;
+    const tr = this.score?.track; if (!tr) return;
+    if (this.inBackground()) {
+      if (this.loopSrc) return;
+      if (tr.loop && tr.loopKey === this.loopKey(tr)) this.startLoop(tr); else this.bakeLoop(); // style changed since: record it again
+    }
+    else if (this.loopSrc) this.resumeLive(tr);
+  }
+  startLoop(tr) {
+    const c = this.ctx, now = c.currentTime, at = now + 0.06;
+    const s16 = 60 / (tr.sc.bpm * (1 + this.score.intensity * 0.06)) / 4;
+    const stepNow = (tr.step - (tr.next - at) / s16) % tr.total; // where the live song is right now
+    const offset = (((stepNow % tr.loopSteps) + tr.loopSteps) % tr.loopSteps) * tr.loopS16;
+    const src = c.createBufferSource(); src.buffer = tr.loop; src.loop = true;
+    const g = c.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(1, at, 0.06); src.connect(g); g.connect(this.duck);
+    src.start(at, offset);
+    this.loopSrc = { src, g, t0: at - offset, len: tr.loop.duration, tr };
+    // silence the live track (its queued notes play into a muted gain) and stop queuing more
+    this.track.gain.gain.cancelScheduledValues(now); this.track.gain.gain.setTargetAtTime(0, at, 0.06);
+    tr.paused = true;
+  }
+  resumeLive(tr) {
+    const L = this.loopSrc, c = this.ctx, now = c.currentTime, at = now + 0.06;
+    const pos = ((at - L.t0) % L.len + L.len) % L.len, stepF = pos / tr.loopS16, step = Math.ceil(stepF);
+    this.stopLoop(0.06);
+    // fresh output for the live notes from here on (notes queued before the switch stay on the muted one)
+    const old = this.track.gain; setTimeout(() => old.disconnect(), 14000);
+    const gain = c.createGain(); gain.gain.value = 0; gain.gain.setTargetAtTime(1, at, 0.06); gain.connect(this.duck);
+    const vs = c.createGain(); vs.gain.value = 0.38; gain.connect(vs); vs.connect(this.duckSend());
+    this.track.gain = gain;
+    const lv = c.createGain(); lv.gain.value = tr.sc.vol || 1; lv.connect(gain); tr.out = lv;
+    const s16 = 60 / (tr.sc.bpm * (1 + this.score.intensity * 0.06)) / 4;
+    tr.step = step; tr.next = at + (step - stepF) * s16; tr.paused = false;
+    this.schedule();
+  }
+  stopLoop(tc) {
+    const L = this.loopSrc; if (!L) return; this.loopSrc = null;
+    const t = this.ctx.currentTime; L.g.gain.cancelScheduledValues(t); L.g.gain.setTargetAtTime(0, t, tc);
+    try { L.src.stop(t + tc * 8); } catch { /* already stopped */ }
+    if (L.tr) L.tr.paused = false;
   }
   schedule() { this.score?.schedule(); }
   duckSend() { if (!this.duckVerb) { this.duckVerb = this.ctx.createGain(); this.duckVerb.connect(this.verbIn); } return this.duckVerb; }

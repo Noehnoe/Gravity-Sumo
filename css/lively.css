@@ -115,3 +115,106 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
 }
+
+/* ---- mouse-reactive UI (js/ui/uifx.js): effects canvas, cursor spotlight, press ripple, 3D tilt */
+.uifx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.uifx-back { z-index: 9; } .uifx-front { z-index: 11; }
+.chip, .code-box { position: relative; }
+.spot { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; overflow: hidden; mix-blend-mode: screen;
+  background: radial-gradient(170px circle at var(--mx, -999px) var(--my, -999px), rgba(255, 255, 255, .18), rgba(46, 242, 255, .08) 38%, transparent 70%) no-repeat;
+  background-size: 0 0; transition: background-size 0s .3s; }
+.spot-on > .spot { background-size: 100% 100%; transition: none; }
+.btn.primary > .spot, .mbtn.primary > .spot { background-image: radial-gradient(190px circle at var(--mx, -999px) var(--my, -999px), rgba(255, 255, 255, .32), rgba(255, 210, 63, .1) 40%, transparent 72%); }
+.btn:disabled > .spot { display: none; }
+/* press: a wave of light from the click point, clipped to the button */
+.ripple { position: absolute; border-radius: 50%; translate: -50% -50%; pointer-events: none; background: radial-gradient(circle, rgba(255, 255, 255, .5), rgba(255, 255, 255, .16) 45%, transparent 70%); animation: ripple .65s cubic-bezier(.2, .7, .3, 1) forwards; }
+@keyframes ripple { from { scale: 0; opacity: 1; } to { scale: 1; opacity: 0; } }
+body.aiming .uifx { display: none; }
+
+/* ---- panels: sci-fi corner brackets (cyan top-left, pink bottom-right) */
+.mpanel::after, .join-panel::after { content: ''; position: absolute; inset: 9px; pointer-events: none; opacity: .75;
+  background:
+    linear-gradient(var(--cyan), var(--cyan)) left top / 22px 2px no-repeat, linear-gradient(var(--cyan), var(--cyan)) left top / 2px 22px no-repeat,
+    linear-gradient(var(--violet), var(--violet)) right top / 12px 2px no-repeat, linear-gradient(var(--violet), var(--violet)) right top / 2px 12px no-repeat,
+    linear-gradient(var(--violet), var(--violet)) left bottom / 12px 2px no-repeat, linear-gradient(var(--violet), var(--violet)) left bottom / 2px 12px no-repeat,
+    linear-gradient(var(--pink), var(--pink)) right bottom / 22px 2px no-repeat, linear-gradient(var(--pink), var(--pink)) right bottom / 2px 22px no-repeat;
+  filter: drop-shadow(0 0 4px rgba(46, 242, 255, .6)); }
+.mpanel .mclose { z-index: 2; }
+
+/* ---- title menu: icon tile, title + hint, chevron that slides in */
+.mbtn { flex-direction: row; align-items: center; gap: 16px; padding: 14px 18px 14px 16px; --ic: var(--cyan); }
+.mbtn[data-act="join"] { --ic: #b98bff; } .mbtn[data-act="search"] { --ic: var(--yellow); } .mbtn[data-act="practice"] { --ic: #ff7ac3; }
+.mbtn .mt { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.mbtn .mi { flex: none; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 14px; font-size: 25px; color: var(--ic);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--ic) 22%, transparent), rgba(0, 0, 0, .3)); border: 1px solid color-mix(in srgb, var(--ic) 45%, transparent);
+  box-shadow: inset 0 0 14px color-mix(in srgb, var(--ic) 22%, transparent); transition: scale .3s ease-out, box-shadow .3s ease-out; }
+.mbtn:hover .mi { scale: 1.08; box-shadow: 0 0 20px color-mix(in srgb, var(--ic) 60%, transparent), inset 0 0 14px color-mix(in srgb, var(--ic) 35%, transparent); }
+.mbtn.primary .mi { color: #fff; background: rgba(255, 255, 255, .16); border-color: rgba(255, 255, 255, .55); animation: beacon 2.6s ease-out infinite; }
+@keyframes beacon { 0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, .55); } 70%, 100% { box-shadow: 0 0 0 14px rgba(255, 255, 255, 0); } }
+.mbtn .mchev { flex: none; font-size: 22px; opacity: 0; translate: -10px 0; transition: opacity .25s, translate .3s cubic-bezier(.2, 1.4, .4, 1); color: var(--ic); }
+.mbtn:hover .mchev { opacity: .95; translate: 0 0; }
+.mbtn.primary .mchev { opacity: .75; translate: 0 0; color: #fff; animation: nudge 1.6s ease-in-out infinite; }
+@keyframes nudge { 50% { translate: 5px 0; } }
+.mbtn::before { background: var(--ic); box-shadow: 0 0 14px var(--ic); }
+.mbtn.primary::before { background: #fff; box-shadow: 0 0 14px #fff; }
+@media (max-width: 420px) { .mbtn { gap: 12px; padding: 12px 14px 12px 12px; } .mbtn .mi { width: 42px; height: 42px; font-size: 22px; } }
+
+/* ---- logo: GRAVITY's letters ride a slow wave; SUMO gets a light sweep */
+.logo .l1 { white-space: nowrap; } /* the letters are inline-blocks: never let GRAVITY break between them */
+.logo .l1 i { display: inline-block; font-style: normal; animation: lwave 3.6s ease-in-out calc(var(--i) * .11s) infinite; }
+@keyframes lwave { 0%, 55%, 100% { translate: 0 0; } 25% { translate: 0 -7px; } }
+.logo .l2 { position: relative; }
+
+/* ---- settings: section headers with an icon and a fading rule */
+.set-h { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 18px 0 2px; font: 700 14px var(--title); letter-spacing: .2em; color: #fff; }
+.set-h > i { font-style: normal; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; font-size: 13px; letter-spacing: 0;
+  background: linear-gradient(135deg, rgba(255, 63, 164, .35), rgba(46, 242, 255, .3)); border: 1px solid rgba(255, 255, 255, .25); box-shadow: 0 0 12px rgba(166, 77, 255, .35); }
+.set-h::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(46, 242, 255, .5), transparent); order: 2; }
+.set-h small { order: 3; flex-basis: 100%; font: 500 12px var(--body); letter-spacing: 0; opacity: .6; }
+.mpanel > h2 + .set-h { margin-top: 4px; }
+@media (prefers-reduced-motion: reduce) { .uifx { display: none; } .logo .l1 i { animation: none; } }
+
+/* ---- long modals (Settings, How to play): the panel always fits the screen; the header stays put and only
+   the list scrolls inside it (the overlay itself never scrolls, so nothing can end up off-screen) */
+.modal { overflow: hidden; }
+.modal .mpanel.wide { max-height: calc(100dvh - 32px); margin: 0; display: flex; flex-direction: column; overflow: hidden; }
+.mpanel.wide > h2 { flex: none; }
+.mscroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px;
+  margin: 0 -10px; padding: 0 10px 6px; scrollbar-width: thin; scrollbar-color: rgba(166, 77, 255, .6) transparent;
+  -webkit-mask: linear-gradient(transparent, #000 14px, #000 calc(100% - 18px), transparent); mask: linear-gradient(transparent, #000 14px, #000 calc(100% - 18px), transparent); }
+.mscroll::-webkit-scrollbar { width: 6px; } .mscroll::-webkit-scrollbar-thumb { background: rgba(166, 77, 255, .6); border-radius: 3px; }
+.mscroll > .set-h:first-child { margin-top: 10px; }
+
+/* screens and overlays never scroll by themselves (focus / scrollIntoView could shift them otherwise) */
+.scr-title, .modal { overflow: clip; }
+/* phones: long option names in dropdowns shrink instead of pushing out of the panel */
+.set select { max-width: 58%; min-width: 0; text-overflow: ellipsis; }
+
+/* hover: buttons grow and their gradient flows faster; they never go dark */
+.btn, .mbtn, .chip { transition: transform .12s, background-color .2s, box-shadow .25s, opacity .2s, border-color .2s, scale .3s cubic-bezier(.2, 1.6, .4, 1); }
+.btn:hover:not(:disabled) { background-color: rgba(255, 255, 255, .13); scale: 1.035; }
+.btn.primary:hover:not(:disabled), .btn.ready:hover:not(:disabled) { background-color: transparent; scale: 1.05; animation-duration: 1.4s; filter: brightness(1.12) saturate(1.15); box-shadow: 0 12px 40px rgba(255, 63, 164, .55), 0 0 0 1px rgba(255, 255, 255, .45), inset 0 1px 0 rgba(255, 255, 255, .5); }
+.btn.ready:hover:not(:disabled) { box-shadow: 0 12px 40px rgba(61, 255, 154, .5), 0 0 0 1px rgba(255, 255, 255, .45); }
+.btn.primary:hover:not(:disabled)::after { animation-duration: 1.2s; }
+.mbtn:hover { scale: 1.03; }
+.scr-title.on .mbtn:hover { animation-duration: .55s, 3s; }
+.scr-title.on .mbtn.primary:hover { animation-duration: .55s, 1.5s; filter: brightness(1.1) saturate(1.15); }
+.seg.sel:hover { animation-duration: 1.4s; }
+.chip:hover { scale: 1.06; }
+
+/* ---- battery saver (Graphics: Low): no effects layer, no animations, no glass blur, flat colours instead of
+   animated gradients and rotating neon rims. Everything still shows; it just stops costing GPU/CPU time. */
+body.lowfx .uifx, body.lowfx .spot, body.lowfx .ripple { display: none !important; }
+body.lowfx *, body.lowfx *::before, body.lowfx *::after { animation: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+body.lowfx .scr-title::before, body.lowfx .scr-title::after, body.lowfx .panel::before, body.lowfx .res-card::before, body.lowfx .mbtn::after,
+body.lowfx .chip-p.me::before, body.lowfx .arena.sel::after, body.lowfx .btn.primary::after, body.lowfx .pcard::after, body.lowfx .fi-passive::after, body.lowfx .ab.ready::before { display: none !important; }
+body.lowfx .panel { background: rgb(22, 12, 48); box-shadow: 0 10px 30px rgba(0, 0, 0, .4); }
+body.lowfx .mbtn { background: rgb(30, 17, 64); }
+body.lowfx .mbtn.primary { background: rgb(150, 48, 140); box-shadow: none; }
+body.lowfx .btn.primary { background: rgb(190, 50, 140); box-shadow: none; }
+body.lowfx .btn.ready { background: rgb(40, 190, 110); box-shadow: none; }
+body.lowfx .seg.sel { background: rgb(150, 48, 140); }
+body.lowfx .logo .l1 { text-shadow: 0 0 10px #ff3fa4; }
+body.lowfx .logo .l2 { -webkit-text-fill-color: #e9feff; background: none; text-shadow: 0 0 10px #2ef2ff; }
+body.lowfx .mbtn .mi { box-shadow: none; }
+body.lowfx .modal { background: rgba(3, 1, 10, .7); }

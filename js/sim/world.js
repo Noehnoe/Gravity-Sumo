@@ -450,7 +450,7 @@ export class World {
     let by = -1;
     if (p.lastHitBy >= 0 && this.time - p.lastHitT < KO_CREDIT_WINDOW && p.lastHitBy !== p.slot) {
       by = p.lastHitBy; const k = this.player(by);
-      if (k) { k.kos++; if (k.bot && k.state === 'alive' && this.rnd() < 0.45) { k.botEmote = 0.5 + this.rnd() * 0.5; k.botEmoteId = this.rnd() < 0.5 ? 1 : 3; } }
+      if (k) { k.kos++; if (k.bot && k.state === 'alive' && this.rnd() < 0.45) { k.botEmote = 0.5 + this.rnd() * 0.5; k.botEmoteId = 1 + Math.floor(this.rnd() * 4); } }
     }
     const alive = this.players.filter((q) => q.state === 'alive');
     let final = false;

@@ -16,7 +16,7 @@ svg { width: 1em; height: 1em; display: block; }
   padding: 12px 22px; border-radius: 14px; font-family: var(--title); font-weight: 700; font-size: 14px; letter-spacing: .12em;
   background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .16); transition: transform .12s, background .2s, box-shadow .2s, opacity .2s;
 }
-.btn:hover:not(:disabled) { background: rgba(255, 255, 255, .13); transform: translateY(-1px); }
+.btn:hover:not(:disabled) { background-color: rgba(255, 255, 255, .13); transform: translateY(-1px); }
 .btn:active:not(:disabled) { transform: translateY(1px) scale(.98); }
 .btn.big { width: 100%; padding: 17px 22px; font-size: 17px; border-radius: 16px; }
 .btn.primary { background: linear-gradient(135deg, #ff3fa4, #a64dff 55%, #2ef2ff); border-color: rgba(255, 255, 255, .35); box-shadow: 0 8px 28px rgba(255, 63, 164, .35), inset 0 1px 0 rgba(255, 255, 255, .45); text-shadow: 0 1px 2px rgba(0, 0, 0, .35); overflow: hidden; }
@@ -300,6 +300,7 @@ body[data-screen="hud"] .toasts { bottom: auto; top: 76px; }
 /* ================================================================ touch controls */
 #touch > * { pointer-events: none; }
 #touch.show > .tc-zone, #touch.show > .tc-btn { pointer-events: auto; }
+#touch.show .tc-emo-open, #touch.show .tc-emo.open .tc-emo-list { pointer-events: auto; }
 #touch:not(.show) { display: none; }
 .tc-zone { position: absolute; left: 0; top: 70px; bottom: 0; width: 55%; touch-action: none; }
 .tc-stick { position: absolute; left: 0; top: 0; opacity: 0; transition: opacity .15s; }
@@ -431,13 +432,11 @@ body[data-screen="hud"] .toasts { bottom: auto; top: 76px; }
 .ab.ab-aim.on .ab-cd span { color: #ffd25a; }
 body.aiming[data-screen="hud"] canvas { cursor: crosshair; }
 
-/* emote bubble above a name tag */
-.tag .emo { position: absolute; left: 0; top: 0; transform: translate(-50%, -150%); font-size: 34px; line-height: 1; filter: drop-shadow(0 3px 6px rgba(0,0,0,.55)); animation: emo 1.6s cubic-bezier(.2,1.4,.4,1) forwards; }
-@keyframes emo { 0% { opacity: 0; transform: translate(-50%, -80%) scale(.3); } 14% { opacity: 1; transform: translate(-50%, -165%) scale(1.15); } 24% { transform: translate(-50%, -150%) scale(1); } 80% { opacity: 1; transform: translate(-50%, -160%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -190%) scale(.85); } }
 
 /* touch emote picker (top-right, out of the thumbs' way) */
 .tc-emo { position: absolute; right: max(16px, calc(env(safe-area-inset-right) + 10px)); top: max(64px, calc(env(safe-area-inset-top) + 58px)); display: flex; flex-direction: row-reverse; align-items: center; gap: 6px; pointer-events: auto; }
 .tc-emo button { width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid rgba(200, 170, 255, .45); background: rgba(20, 8, 48, .55); font-size: 22px; line-height: 1; padding: 0; touch-action: none; -webkit-tap-highlight-color: transparent; backdrop-filter: blur(6px); }
+.tc-emo-list button { width: auto; padding: 0 12px; border-radius: 22px; font: 700 13px/1 inherit; font-family: inherit; font-size: 13px; color: #fff; }
 .tc-emo-list { display: flex; gap: 6px; opacity: 0; transform: translateX(14px) scale(.85); pointer-events: none; transition: opacity .15s, transform .18s cubic-bezier(.2,1.4,.4,1); }
 .tc-emo.open .tc-emo-list { opacity: 1; transform: none; pointer-events: auto; }
 .tc-emo.open .tc-emo-open { background: rgba(120, 60, 255, .55); }
@@ -473,8 +472,6 @@ body.aiming[data-screen="hud"] canvas { cursor: crosshair; }
 .pub-chip[disabled] { opacity: .45; cursor: not-allowed; }
 
 /* Settings → Controls (rebindable keys) */
-.set-h { margin: 14px 0 0; font: 700 15px var(--title); letter-spacing: .14em; color: #fff; }
-.set-h small { display: block; margin-top: 4px; font: 500 12px var(--body); letter-spacing: 0; opacity: .6; }
 .controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 18px; }
 .krow { display: grid; grid-template-columns: minmax(0, 1fr) 82px 82px; align-items: center; gap: 6px; padding: 5px 2px; border-bottom: 1px solid rgba(255, 255, 255, .07); font-weight: 700; font-size: 14px; }
 .krow span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

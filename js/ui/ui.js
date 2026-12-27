@@ -17,6 +17,7 @@ import { MUSIC_STYLES, TRACK_GROUPS } from '../audio/music.js';
 import { TouchControls } from '../input/touch.js';
 import { cssHex, isTouchDevice, clamp } from '../core/util.js';
 import { SUDDEN_DEATH } from '../sim/arena.js';
+import { UIFx } from './uifx.js';
 import { KEY_ACTIONS, defaultKeys, keyLabel, keysLabel, normCode } from '../core/keys.js';
 
 const $ = (root, sel) => root.querySelector(sel);
@@ -36,6 +37,10 @@ const PU_INFO = {
   shield: ['SHIELD', 'Blocks one hit completely.', '#40d8ff'],
 };
 const ICONS = {
+  host: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M8.2 15.8a5.4 5.4 0 010-7.6M15.8 8.2a5.4 5.4 0 010 7.6M5.3 18.7a9.5 9.5 0 010-13.4M18.7 5.3a9.5 9.5 0 010 13.4"/></svg>',
+  join: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h4a2 2 0 012 2v12a2 2 0 01-2 2h-4"/><path d="M3 12h11M10 8l4 4-4 4"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/><path d="M7.5 10.5a3 3 0 013-3" opacity=".6"/></svg>',
+  target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3" stroke-linecap="round"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1.5" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1.5" fill="currentColor"/></svg>',
   gear: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 8.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7zm8.6 4.9l1.9 1.5-2 3.4-2.3-.9a7.7 7.7 0 01-1.7 1l-.4 2.4h-4l-.4-2.4a7.7 7.7 0 01-1.7-1l-2.3.9-2-3.4 1.9-1.5a7.8 7.8 0 010-2L1.5 9.4l2-3.4 2.3.9a7.7 7.7 0 011.7-1L7.9 3.5h4l.4 2.4a7.7 7.7 0 011.7 1l2.3-.9 2 3.4-1.9 1.5a7.8 7.8 0 010 2z" transform="translate(2 0)"/></svg>',
@@ -74,8 +79,6 @@ const QUALITY_INFO = {
   ultra: 'Ultra: High + extra-sharp shadows, more particles and stars',
 };
 
-const EMOTES = ['', '😂', '👋', '😎', '💢'];
-
 // "1–4" for the default emote keys, otherwise each emote's key
 function emoteLabel(K) {
   const l = [1, 2, 3, 4].map((i) => K['emote' + i][0] || K['emote' + i][1]);
@@ -103,6 +106,12 @@ export class UI {
       this.sfx('click');
     });
     this.bindGame();
+    // UI effects: cursor stardust, floating stars, click shockwaves, spotlight/tilt; the menu camera leans toward the mouse
+    this.fx = new UIFx(this, {
+      active: () => this.screen !== 'hud' || !!this.modalOpen,
+      lowFx: () => game.renderer?.q?.name === 'low',
+      onPointer: (x, y) => { const c = game.view?.cam; if (c) c.pointerT = { x, y }; },
+    });
     this.show('title');
     this.refreshName();
     addEventListener('keydown', (e) => {
@@ -421,7 +430,7 @@ export class UI {
       <div class="ab" data-ab="dash"><kbd data-k="dash"></kbd><div class="ab-t"><b>DASH</b><small>speed burst · ram</small></div><div class="ab-cd"><i></i><span></span></div></div>
       <div class="ab ab-sig" data-ab="abil"><kbd data-k="abil"></kbd><div class="ab-t"><b>★ ${esc(f.ability)}</b><small>${esc(f.abilityText)}</small></div><div class="ab-cd"><i></i><span></span></div></div>
       <div class="ab ab-aim ${this.game.input.aimMode ? 'on' : ''}" data-ab="aim"><kbd data-k="aim"></kbd><div class="ab-t"><b>AIM</b><small class="aim-how"></small></div><div class="ab-cd"><span>${this.game.input.aimMode ? 'ON' : 'OFF'}</span></div></div>
-      <div class="ab ab-emo"><kbd data-k="emote"></kbd><div class="ab-t"><b>EMOTE</b><small>😂 👋 😎 💢</small></div></div>
+      <div class="ab ab-emo"><kbd data-k="emote"></kbd><div class="ab-t"><b>DANCE</b><small>Disco · Floss · Spin · Stomp</small></div></div>
       <div class="ab ab-pu" data-ab="pu"><kbd class="pu">⚡</kbd><div class="ab-t"><b></b><small></small></div><div class="ab-cd"><i></i><span></span></div></div>`;
     this.abState = {};
     // first match of the session: point out the signature move once the fight starts
@@ -565,13 +574,6 @@ export class UI {
     switch (type) {
       case 'count': this.banner(`<div class="count">${e.n}</div>`, 'c', 800); break;
       case 'go': this.banner('<div class="go">SUMO!</div>', 'g', 900); break;
-      case 'emote': {
-        const el = this.tags.get(e.s); if (!el) break;
-        el.querySelector('.emo')?.remove();
-        const b = document.createElement('span'); b.className = 'emo'; b.textContent = EMOTES[e.e] || '';
-        el.appendChild(b); setTimeout(() => b.remove(), 1650);
-        break;
-      }
       case 'suddenDeath': this.banner('<div class="sd-b">SUDDEN DEATH</div><div class="sub">the arena is collapsing!</div>', 'sdb', 1800); break;
       case 'bridgeBreak': this.toast('The bridge collapsed!', '#ffb347'); break;
       case 'ko': {
@@ -751,14 +753,14 @@ const _v = new THREE.Vector3();
 const TEMPLATE = /* html */`
 <section class="scr scr-title" data-scr="title">
   <div class="title-wrap">
-    <h1 class="logo"><span class="l1">GRAVITY</span><span class="l2">SUMO</span></h1>
+    <h1 class="logo" aria-label="Gravity Sumo"><span class="l1">${[...'GRAVITY'].map((c, i) => `<i style="--i:${i}">${c}</i>`).join('')}</span><span class="l2">SUMO</span></h1>
     <p class="tagline">Knock your friends off the planet.</p>
     <button class="name-chip">PLAYING AS <b class="my-name"></b>${ICONS.edit}</button>
     <nav class="menu">
-      <button class="mbtn primary" data-act="host"><b>HOST GAME</b><small>Create a room · friends join with a code</small></button>
-      <button class="mbtn" data-act="join"><b>JOIN GAME</b><small>Enter the host's room code</small></button>
-      <button class="mbtn" data-act="search"><b>SEARCH FOR GAMES</b><small>Find a public game to join</small></button>
-      <button class="mbtn" data-act="practice" data-iu-start><b>PRACTICE</b><small>You vs bot fighters</small></button>
+      <button class="mbtn primary" data-act="host"><i class="mi">${ICONS.host}</i><span class="mt"><b>HOST GAME</b><small>Create a room · friends join with a code</small></span><i class="mchev">${ICONS.chevR}</i></button>
+      <button class="mbtn" data-act="join"><i class="mi">${ICONS.join}</i><span class="mt"><b>JOIN GAME</b><small>Enter the host's room code</small></span><i class="mchev">${ICONS.chevR}</i></button>
+      <button class="mbtn" data-act="search"><i class="mi">${ICONS.search}</i><span class="mt"><b>SEARCH FOR GAMES</b><small>Find a public game to join</small></span><i class="mchev">${ICONS.chevR}</i></button>
+      <button class="mbtn" data-act="practice" data-iu-start><i class="mi">${ICONS.target}</i><span class="mt"><b>PRACTICE</b><small>You vs bot fighters</small></span><i class="mchev">${ICONS.chevR}</i></button>
     </nav>
     <div class="menu-row"><button class="chip" data-act="help">${ICONS.help}<span>How to play</span></button><button class="chip" data-act="settings">${ICONS.gear}<span>Settings</span></button></div>
   </div>
@@ -849,25 +851,31 @@ const TEMPLATE = /* html */`
 <div class="modal modal-settings"><div class="panel mpanel wide">
   <button class="icon-btn mclose" data-m="close" aria-label="Close">${ICONS.x}</button>
   <h2>SETTINGS</h2>
+  <div class="mscroll">
+  <h3 class="set-h"><i>◆</i>DISPLAY</h3>
   <label class="set"><span>Graphics<small class="set-sub q-hint"></small></span><select data-k="quality"><option value="auto">Auto (recommended)</option><option value="low">Low — battery saver</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
+  <label class="set"><span>Screen shake</span><input type="checkbox" data-k="shake"><i class="tog"></i></label>
+  <h3 class="set-h"><i>♪</i>AUDIO</h3>
   <label class="set"><span>Master volume</span><input type="range" min="0" max="1" step="0.05" data-k="master"></label>
   <label class="set"><span>Music</span><select data-k="musicTheme">${Object.entries(MUSIC_STYLES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}<option value="random">🎲 Random (new every time)</option></select></label>
   <label class="set"><span>Soundtrack<small class="set-sub">Pick one track to play everywhere, or Auto</small></span><select data-k="favTrack"><option value="auto">Auto (by screen, arena &amp; style)</option>${TRACK_GROUPS.map((g) => `<optgroup label="${g.label}">${g.tracks.map(([id, where]) => `<option value="${id}">${g.label.replace(/^\S+\s/, '')} · ${where}</option>`).join('')}</optgroup>`).join('')}</select></label>
   <label class="set"><span>Casual music<small class="set-sub">Untick for hype mode: funk grooves &amp; beat drops in matches</small></span><input type="checkbox" data-k="casualMusic"><i class="tog"></i></label>
   <label class="set"><span>Music volume</span><input type="range" min="0" max="1" step="0.05" data-k="music"></label>
   <label class="set"><span>Sound effects</span><input type="range" min="0" max="1" step="0.05" data-k="sfx"></label>
-  <label class="set"><span>Screen shake</span><input type="checkbox" data-k="shake"><i class="tog"></i></label>
+  <h3 class="set-h"><i>★</i>GAMEPLAY</h3>
   <label class="set"><span>New bot difficulty</span><select data-k="botLevel"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
-  <h3 class="set-h">CONTROLS <small>keyboard · click a key, then press the new one (Esc cancels, Backspace clears)</small></h3>
+  <h3 class="set-h"><i>⌨</i>CONTROLS <small>keyboard · click a key, then press the new one (Esc cancels, Backspace clears)</small></h3>
   <label class="set"><span>Aim style<small class="set-sub">How the aim key works</small></span><select data-k="aimStyle"><option value="toggle">Tap to toggle</option><option value="hold">Hold to aim</option></select></label>
   <div class="controls">${KEY_ACTIONS.map(([a, n]) => `<div class="krow"><span>${n}</span><button class="kb" data-bind="${a}:0"></button><button class="kb" data-bind="${a}:1"></button></div>`).join('')}</div>
   <button class="btn btn-keyreset" data-m="keyreset">Reset controls</button>
   <p class="fine">Gravity Sumo · made for IU Arena · Three.js + PeerJS</p>
+  </div>
 </div></div>
 
 <div class="modal modal-help"><div class="panel mpanel wide help">
   <button class="icon-btn mclose" data-m="close" aria-label="Close">${ICONS.x}</button>
   <h2>HOW TO PLAY</h2>
+  <div class="mscroll">
   <p class="goal">Be the last one standing on the planet. Win rounds to win the match. The arena <b>shrinks</b> — and at 0:00 it's <b>sudden death</b>.</p>
   <div class="steps">
     <div class="step"><div class="ico i-move"></div><b>MOVE</b><span>Left stick · <em class="kh" data-kh="move"></em></span></div>
@@ -877,5 +885,6 @@ const TEMPLATE = /* html */`
   </div>
   <div class="pus">${Object.entries(PU_INFO).map(([k, [n, d, c]]) => `<div class="pu" style="--c:${c}"><i></i><b>${n}</b><span>${d}</span></div>`).join('')}</div>
   <p class="fine">All fighters share the same stats — only their signature ability differs. Check them in the lobby. Bump into rivals while dashing for a big hit!</p>
+  </div>
 </div></div>
 `;

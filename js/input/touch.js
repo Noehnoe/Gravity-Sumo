@@ -10,7 +10,7 @@ export class TouchControls {
       <button class="tc-btn tc-dash" aria-label="Dash"><span class="tc-ring"></span><b>DASH</b></button>
       <button class="tc-btn tc-abil" aria-label="Ability"><span class="tc-ring"></span><b>★</b><small class="tc-an">ABILITY</small></button>
       <button class="tc-btn tc-pulse" aria-label="Pulse"><span class="tc-ring"></span><span class="tc-charge"></span><b>PULSE</b><small>hold to charge</small></button>
-      <div class="tc-emo"><button class="tc-emo-open" aria-label="Emotes">😀</button><div class="tc-emo-list"><button data-e="1">😂</button><button data-e="2">👋</button><button data-e="3">😎</button><button data-e="4">💢</button></div></div>`;
+      <div class="tc-emo"><button class="tc-emo-open" aria-label="Dances">🕺</button><div class="tc-emo-list"><button data-e="1">Disco</button><button data-e="2">Floss</button><button data-e="3">Spin</button><button data-e="4">Stomp</button></div></div>`;
     this.zone = root.querySelector('.tc-zone');
     this.stickEl = root.querySelector('.tc-stick'); this.knob = root.querySelector('.tc-knob');
     this.pulseBtn = root.querySelector('.tc-pulse'); this.dashBtn = root.querySelector('.tc-dash');

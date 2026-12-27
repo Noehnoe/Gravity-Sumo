@@ -2,6 +2,7 @@
 // status effects (heavy/shield/blink/overcharge), ground ring with cooldown arcs.
 import * as THREE from 'three';
 import { Spring, damp, dampAngle, clamp, lerp, TAU } from '../../core/util.js';
+import { pose, DANCE_TIME } from './dances.js';
 import { neonMat, glowMat, stdMat, blobShadowTexture, softTexture, GLSL_NOISE } from '../materials.js';
 
 const RING_VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
@@ -71,6 +72,7 @@ export class FighterView {
     this.prevV = new THREE.Vector2(); this.accelL = new THREE.Vector2();
 
     this.build();
+    this.buildGloves();
     this.buildCommon();
   }
 
@@ -212,8 +214,25 @@ export class FighterView {
     this.mats.forEach((m) => { m.userData.baseColor = m.color.clone(); m.userData.baseMetal = m.metalness; m.userData.baseRough = m.roughness; });
   }
 
+  // floating gloves for the dances, only for fighters without arms; hidden the rest of the time
+  buildGloves() {
+    this.dancePose = { hands: [{}, {}] };
+    if (this.arms || this.fists) return;
+    const skin = neonMat({ color: 0xffffff, emissive: this.def.glow, emissiveIntensity: 0.12, roughness: 0.4, rim: this.def.glow, rimStrength: 1.1 });
+    const cuffM = neonMat({ color: this.def.color, emissive: this.def.glow, emissiveIntensity: 0.9, roughness: 0.35, rim: this.def.glow });
+    this.gloves = [-1, 1].map((s) => {
+      const g = new THREE.Group(); g.visible = false;
+      const palm = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 14), skin); palm.scale.set(1, 1.08, 0.85); palm.castShadow = true; g.add(palm);
+      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.1, 4, 10), skin); thumb.position.set(-s * 0.17, 0.05, 0.05); thumb.rotation.z = s * 0.7; g.add(thumb);
+      const point = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.16, 4, 10), skin); point.position.set(0, 0.23, 0.02); g.add(point);
+      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.05, 10, 24), cuffM); cuff.rotation.x = Math.PI / 2; cuff.position.y = -0.16; g.add(cuff);
+      this.body.add(g); return g;
+    });
+  }
+
   // ------------------------------------------------------------------ events
   onEvent(type, d = {}) {
+    if (type === 'pulse' || type === 'dash' || type === 'hit' || type === 'ko') this.emoteT = 0; // real moves cut a dance short
     if (type === 'pulse') { this.sq.kick(d.c > 0.05 ? 7 + d.c * 6 : 5); this.sq.value = 0.72 - d.c * 0.12; this.hop.kick(3 + d.c * 3); this.setMouth('grin'); this.mouthHold = 0.35; }
     else if (type === 'dash') { this.stretch.kick(9); this.sq.kick(-2); }
     else if (type === 'hit') {
@@ -232,7 +251,7 @@ export class FighterView {
   }
 
   // ------------------------------------------------------------------ update
-  emote(id) { this.emoteT = 1.6; this.emoteId = id; }
+  emote(id) { this.emoteT = DANCE_TIME; this.emoteId = id; this.stompN = -1; }
 
   update(dt, s, ctx) {
     this.t += dt;
@@ -247,7 +266,8 @@ export class FighterView {
     const falling = s.state === 'falling';
 
     // ---- local-space velocity & acceleration for lean
-    const yawTarget = Math.PI / 2 - s.face;
+    const showing = this.emoteT > 0 && Math.hypot(s.vx, s.vz) < 1.5; // dancing on the spot: perform for the camera
+    const yawTarget = showing ? 0 : Math.PI / 2 - s.face;
     this.yaw = dampAngle(this.yaw, yawTarget, falling ? 2 : 12, dt);
     this.yawG.rotation.y = this.yaw + this.spinY.update(dt) * 0.05;
     const c = Math.cos(-this.yaw), sn = Math.sin(-this.yaw);
@@ -286,18 +306,14 @@ export class FighterView {
       const k = clamp(1 - s.fallT * 0.35, 0.4, 1); this.yawG.scale.setScalar(k);
     } else { this.yawG.scale.setScalar(1); this.tumble = 0; }
 
-    // ---- emotes (keys 1-4) and the celebration override
+    // ---- emote dances (keys 1-4) and the celebration
+    this.body.rotation.y = 0;
+    if (falling || s.charging) this.emoteT = 0;
     this.emoteT = Math.max(0, (this.emoteT || 0) - dt);
-    const emo = this.emo = this.emoteT > 0 && !falling ? this.emoteId : 0;
-    const ef = Math.min(1, this.emoteT * 3); // fade the last third of a second
-    if (s.celebrate || emo === 1 || emo === 3) this.dance?.(dt, this.t);
-    else if (emo === 2) { // wave: bouncy hop with a side-to-side sway
-      this.body.position.y += Math.abs(Math.sin(this.t * 9)) * 0.28 * ef;
-      this.body.rotation.z += Math.sin(this.t * 12) * 0.2 * ef;
-    } else if (emo === 4) { // fuming: puffed up and shaking
-      this.body.position.x += Math.sin(this.t * 63) * 0.045 * ef;
-      this.body.scale.multiplyScalar(1 + 0.07 * ef * (0.6 + 0.4 * Math.sin(this.t * 18)));
-    }
+    const emo = this.emo = this.emoteT > 0 ? this.emoteId : 0;
+    if (emo) this.danceStep(emo, s, ctx);
+    else if (s.celebrate) this.dance?.(dt, this.t);
+    this.danceK = damp(this.danceK || 0, emo && this.emoteT > 0.25 ? 1 : 0, 14, dt);
 
     // ---- face
     if (this.eyes) this.updateFace(dt, s, falling);
@@ -350,6 +366,38 @@ export class FighterView {
       if (s.heavyT > 0 && speed > 2 && Math.random() < 0.3) fx.dust(s.x, s.z, 0x8899aa, 1, 1.2);
     }
     this.updateExtra?.(dt, s, ctx);
+    this.danceHands();
+  }
+
+  danceStep(id, s, ctx) {
+    const t = DANCE_TIME - this.emoteT, k = Math.min(1, t * 8, this.emoteT * 5), o = pose(id, t, this.dancePose), b = this.body, R = this.R;
+    const sq = 1 + (o.sq - 1) * k, w = 1 / Math.sqrt(sq); b.scale.x *= w; b.scale.z *= w; b.scale.y *= sq;
+    b.rotation.z += o.rz * k; b.rotation.y = id === 3 ? o.ry : o.ry * k;
+    b.position.x += o.x * k; b.position.y += o.y * k;
+    if (o.rx) { // flip around the middle of the body, not the feet
+      b.rotation.x += o.rx; const h = R * 1.0; b.position.y += h * (1 - Math.cos(o.rx)); b.position.z -= h * Math.sin(o.rx);
+    }
+    if (o.stomp >= 0 && o.stomp !== this.stompN) { // each stomp lands with a puff of dust
+      this.stompN = o.stomp;
+      const side = o.side * Math.cos(this.yaw) * R * 0.8, dz = -o.side * Math.sin(this.yaw) * R * 0.8;
+      ctx?.fx?.dust(s.x - side, s.z - dz, 0xb9a8d8, 8, 3);
+    }
+    if (id === 1 && ctx?.fx && Math.random() < 0.25) { const a = Math.random() * TAU; ctx.fx.p(s.x + Math.cos(a) * R * 1.3, s.y + R * (0.6 + Math.random() * 1.6), s.z + Math.sin(a) * R * 1.3, 0, 0.9, 0, [0xff3fa4, 0x2ef2ff, 0xffd23f][(Math.random() * 3) | 0], 0.16, 0.6, { bright: 2.4 }); }
+  }
+  // runs after updateExtra so the dance has the last word on the hands
+  danceHands() {
+    const k = this.danceK, H = this.dancePose.hands;
+    if (this.gloves) { const on = k > 0.02; for (const g of this.gloves) g.visible = on; }
+    if (k <= 0.02 || H[0].x === undefined) return;
+    const R = this.R, own = this.fists || this.arms;
+    for (let i = 0; i < 2; i++) {
+      const s = i ? 1 : -1, h = H[i], g = this.gloves ? this.gloves[i] : own[i].g || own[i].sh;
+      if (this.gloves || this.fists) {
+        const x = s * h.x * R * (this.fists ? 1.2 : 1.08), y = h.y * R, z = h.z * R;
+        if (this.gloves) { g.position.set(x, y, z); g.scale.setScalar(k * 1.15); g.rotation.set(h.sw * 0.5, 0, -s * (1.5 - h.up * 1.2)); }
+        else { g.position.x = lerp(g.position.x, x, k); g.position.y = lerp(g.position.y, y, k); g.position.z = lerp(g.position.z, z, k); }
+      } else { g.rotation.x = lerp(g.rotation.x, h.sw, k); g.rotation.z = lerp(g.rotation.z, s * (0.35 + h.up * 2.1), k); }
+    }
   }
 
   updateFace(dt, s, falling) {
@@ -388,7 +436,7 @@ export class FighterView {
     e.brow = damp(e.brow, brow, 14, dt); e.browY = damp(e.browY, browY, 14, dt);
     e.look.x = damp(e.look.x, falling ? Math.sin(this.t * 20) * 0.8 : lx, 10, dt); e.look.y = damp(e.look.y, falling ? 0.6 : ly, 10, dt);
     const sz = this.faceO.size ?? 0.17;
-    const happy = !!s.celebrate || this.emo === 1 || this.emo === 3, ko = falling && s.fallT > 0.5;
+    const happy = !!s.celebrate || this.emo === 1 || (this.emo === 3 && this.danceK > 0.5), ko = falling && s.fallT > 0.5;
     this.eyes.forEach((ey, i) => {
       ey.lid.visible = !happy && !ko;
       this.happyEyes[i].visible = happy; this.xEyes[i].visible = ko;

@@ -5,7 +5,7 @@ export const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/
 export const KEY_ACTIONS = [
   ['up', 'Move up'], ['down', 'Move down'], ['left', 'Move left'], ['right', 'Move right'],
   ['pulse', 'Pulse'], ['dash', 'Dash'], ['abil', 'Ability'], ['aim', 'Aim (face the mouse)'],
-  ['emote1', 'Emote 😂'], ['emote2', 'Emote 👋'], ['emote3', 'Emote 😎'], ['emote4', 'Emote 💢'],
+  ['emote1', 'Dance: Disco'], ['emote2', 'Dance: Floss'], ['emote3', 'Dance: Headspin'], ['emote4', 'Dance: Sumo stomp'],
 ];
 
 // On a Mac, Ctrl+arrows switches desktops, so aim defaults to R there.
