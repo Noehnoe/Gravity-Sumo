@@ -265,7 +265,7 @@ function buildIsland(g, R, th, seed) {
   glow.position.y = -R * ISLAND_DEPTH * 0.82; glow.scale.setScalar(R * 1.5); g.add(glow);
   extras.glow = glow;
   // hovering rubble that bobs just below the island
-  const bGeo = new THREE.DodecahedronGeometry(1, 0), nB = 12, bob = new THREE.InstancedMesh(bGeo, rockM, nB);
+  const bGeo = new THREE.DodecahedronGeometry(1, 0), nB = 5, bob = new THREE.InstancedMesh(bGeo, rockM, nB);
   for (let i = 0; i < nB; i++) {
     const a = rr() * Math.PI * 2, rho = R * (0.35 + rr() * 0.75);
     extras.bob.push({ x: Math.cos(a) * rho, z: Math.sin(a) * rho, y: islandY(R, Math.min(rho, R * 0.95)) - 1.2 - rr() * 3, s: (0.18 + rr() * 0.45) * (R / 10) * 1.3, ph: rr() * 6, rx: rr() * 6, sp: 0.2 + rr() * 0.5 });
@@ -363,7 +363,7 @@ export class ArenaView {
     const rr = rng(99);
     const rockGeo = new THREE.IcosahedronGeometry(1, 0);
     const rockMat = rockMaterial(th, { flat: true, rimStrength: 0.45 });
-    const n = 40;
+    const n = 10;
     this.orbiters = new THREE.InstancedMesh(rockGeo, rockMat, n);
     this.orbData = [];
     for (let i = 0; i < n; i++) {

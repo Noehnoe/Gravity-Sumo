@@ -3,19 +3,21 @@
 //  - button press: an ink ripple of light inside the button (CSS, from the click point)
 //  - main buttons (HOST, READY, START…): a gravity implosion, shards pulled into the click, then a pop
 //  - click on empty space: one thin gravity ring
-//  - behind the menus: rippling northern lights that rise toward the cursor, comets that shed glitter, now and then a supernova
+//  - behind the menus: northern lights that stir around the cursor (click the sky for a wave of light), comets that shed glitter, now and then a supernova
 //  - stars near the cursor flare up into four-pointed sparkles
 //  - at the cursor: a soft glow with a short, faint light trail
 // plus a cursor spotlight on buttons and a gentle camera lean toward the mouse. Buttons themselves never move with the mouse.
 // Purely cosmetic and local: nothing here touches the game state or the network.
+import { Aurora } from './aurora.js';
+
 const COLORS = { pink: [255, 63, 164], cyan: [46, 242, 255], violet: [166, 77, 255], gold: [255, 210, 63], white: [255, 255, 255] };
 const STAR_COLORS = ['white', 'cyan', 'violet', 'white', 'pink', 'cyan', 'white', 'gold'];
 const REACT = '.mbtn, .btn, .chip, .kb, .arena, .code-box, .icon-btn, .seg';
 const BIG = '.mbtn.primary, .btn.primary, .btn.ready, .btn.big';
 const LAYERS = [ // far → near: size, speed, how strongly the cursor pushes, how wide its reach
-  { share: 0.5, size: 0.55, drift: 0.5, push: 0.45, reach: 120, alpha: 0.5 },
-  { share: 0.33, size: 0.95, drift: 1, push: 1, reach: 160, alpha: 0.75 },
-  { share: 0.17, size: 1.5, drift: 1.6, push: 1.7, reach: 200, alpha: 0.95 },
+  { share: 0.5, size: 0.45, drift: 0.5, push: 0.45, reach: 120, alpha: 0.5 },
+  { share: 0.33, size: 0.7, drift: 1, push: 1, reach: 160, alpha: 0.75 },
+  { share: 0.17, size: 1.0, drift: 1.6, push: 1.7, reach: 200, alpha: 0.95 },
 ];
 
 function glowSprite([r, g, b]) {
@@ -40,13 +42,6 @@ function glintSprite([r, g, b]) { // four-pointed sparkle
   for (let i = 1; i <= 4; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 2; x.quadraticCurveTo(0, 0, Math.cos(a) * 48, Math.sin(a) * 48); }
   x.fill(); return c;
 }
-function curtainSprite(top, low) { // one column of northern lights: long fade up, bright lower hem
-  const c = document.createElement('canvas'); c.width = 1; c.height = 64;
-  const x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 64), k = (n, a) => `rgba(${COLORS[n].join()},${a})`;
-  gr.addColorStop(0, k(top, 0)); gr.addColorStop(0.45, k(top, 0.4)); gr.addColorStop(0.82, k(low, 0.9)); gr.addColorStop(0.9, k(low, 0.55)); gr.addColorStop(1, k(low, 0));
-  x.fillStyle = gr; x.fillRect(0, 0, 1, 64); return c;
-}
-const AW = 200, AH = 112; // the lights are painted tiny and stretched: soft, seamless and cheap
 const rgba = (k, a) => { const [r, g, b] = COLORS[k] || COLORS.white; return `rgba(${r},${g},${b},${a})`; };
 
 export class UIFx {
@@ -61,9 +56,8 @@ export class UIFx {
     this.x = this.cv.getContext('2d'); this.xf = this.cf.getContext('2d');
     this.sprites = {}; this.soft = {}; for (const k in COLORS) { this.sprites[k] = glowSprite(COLORS[k]); this.soft[k] = softSprite(COLORS[k]); }
     this.glints = {}; for (const k in COLORS) this.glints[k] = glintSprite(COLORS[k]);
-    this.curtains = [curtainSprite('violet', 'cyan'), curtainSprite('violet', 'pink')];
-    this.ac = document.createElement('canvas'); this.ac.width = AW; this.ac.height = AH; this.ax = this.ac.getContext('2d');
-    this.dust = []; this.novas = []; this.novaT = 4; this.am = { x: 0.5, y: 0.5, k: 0 };
+    this.aurora = new Aurora();
+    this.dust = []; this.novas = []; this.novaT = 4;
     this.shards = []; this.rings = []; this.stars = []; this.trail = []; this.comets = []; this.cometT = 1.2; this.t = 0; this.glowK = 0; this.glowS = 1;
     this.mouse = null; this.mv = { x: 0, y: 0 }; this.last = performance.now(); this.wasDrawing = false;
     this.resize(); addEventListener('resize', () => this.resize());
@@ -75,6 +69,7 @@ export class UIFx {
     this.dpr = Math.min(devicePixelRatio || 1, 1.5);
     this.w = innerWidth; this.h = innerHeight;
     for (const c of [this.cv, this.cf]) { c.width = Math.round(this.w * this.dpr); c.height = Math.round(this.h * this.dpr); }
+    this.aurora.resize(this.w, this.h);
     const n = this.reduced ? 0 : Math.round(Math.min(30, Math.max(12, (this.w * this.h) / 40000)));
     this.stars = [];
     LAYERS.forEach((L, li) => { for (let i = 0; i < Math.round(n * L.share); i++) this.stars.push(this.newStar(li, true)); });
@@ -101,7 +96,7 @@ export class UIFx {
       if (!this.active()) return;
       const el = e.target.closest?.(REACT);
       if (el && !el.disabled) { this.ripple(el, e); if (el.matches(BIG) && !this.reduced) this.implode(e.clientX, e.clientY, el.classList.contains('ready') ? 'gold' : 'pink'); }
-      else if (!el && !e.target.closest?.('input, select, label, a')) this.rings.push({ x: e.clientX, y: e.clientY, t: 0, life: 0.7, max: 90, c: 'cyan' });
+      else if (!el && !e.target.closest?.('input, select, label, a')) this.rings.push({ x: e.clientX, y: e.clientY, t: 0, life: 0.7, max: 90, c: 'cyan' }), this.aurora.pulse(e.clientX / this.w * 2 - 1, 1 - e.clientY / this.h * 2, 1.2);
       // touch: a tap also scatters the stars around it
       if (e.pointerType !== 'mouse') this.scatter(e.clientX, e.clientY, 220, 380);
     }, { passive: true });
@@ -186,27 +181,10 @@ export class UIFx {
     x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
   }
 
-  // two curtains of northern lights; they lift and brighten around the cursor
+  // northern lights (aurora.js); they stir and brighten around the cursor
   drawAurora(dt) {
-    const x = this.x, a = this.ax, t = this.t, m = this.mouse, A = this.am, f = Math.min(1, dt * 3);
-    if (m) { A.x += (m.x / this.w - A.x) * f; A.y += (m.y / this.h - A.y) * f; } A.k += ((m ? 1 : 0) - A.k) * f;
-    a.globalCompositeOperation = 'source-over'; a.globalAlpha = 1; a.clearRect(0, 0, AW, AH); a.globalCompositeOperation = 'lighter';
-    for (let c = 0; c < 2; c++) {
-      const o = c * 2.7, dir = c ? -1 : 1;
-      for (let i = 0; i < AW; i++) {
-        const u = i / AW, near = Math.exp(-(((u - A.x) / 0.13) ** 2)) * A.k;
-        // the hem: slow big folds plus small ripples, drawn part of the way to the cursor
-        const fold = Math.sin(u * 5.2 + t * 0.28 * dir + o) * 0.09 + Math.sin(u * 11 - t * 0.45 * dir + o * 2) * 0.035;
-        const hem = (c ? 0.52 : 0.4) + fold + near * (A.y - 0.45) * 0.3;
-        // vertical rays that shimmer along the curtain
-        const ray = 0.62 + 0.24 * Math.sin(u * 46 + t * 0.9 * dir + Math.sin(u * 9 + t * 0.3) * 3) + 0.14 * Math.sin(u * 97 - t * 1.5);
-        const patch = 0.5 + 0.5 * Math.sin(u * 4.1 - t * 0.19 * dir + o * 1.7);
-        const h = (0.3 + 0.14 * ray + near * 0.12) * AH;
-        a.globalAlpha = Math.min(1, ray * (0.2 + 0.6 * patch) * (c ? 0.6 : 0.75) + near * 0.22);
-        a.drawImage(this.curtains[c], i, hem * AH - h, 1, h);
-      }
-    }
-    x.globalAlpha = 0.88; x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(this.ac, 0, 0, this.w, this.h); x.globalAlpha = 1;
+    const m = this.mouse, c = this.aurora.render(dt, this.t, m && [m.x / this.w * 2 - 1, 1 - m.y / this.h * 2]); if (!c) return;
+    const x = this.x; x.globalAlpha = 0.95 * this.aurora.in; x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, this.w, this.h); x.globalAlpha = 1;
   }
   // every so often a star goes supernova: flash, sparkle, a soft shell, and a shove for the stars around it
   drawNovas(dt) {

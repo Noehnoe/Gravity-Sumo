@@ -157,8 +157,8 @@ export class Sky {
       if (inBand) { const th = r() * Math.PI * 2, off = (r() + r() + r() - 1.5) * 0.16; tmp.copy(B1).multiplyScalar(Math.cos(th)).addScaledVector(B2, Math.sin(th)).addScaledVector(BAND_N, off).normalize(); }
       else { const u = r() * 2 - 1, a = r() * Math.PI * 2, s = Math.sqrt(1 - u * u); tmp.set(Math.cos(a) * s, u, Math.sin(a) * s); }
       pos[i * 3] = tmp.x * R; pos[i * 3 + 1] = tmp.y * R; pos[i * 3 + 2] = tmp.z * R;
-      const big = r() < 0.035;
-      size[i] = big ? 7 + r() * 9 : (inBand ? 1.2 + Math.pow(r(), 3) * 3.5 : 1.5 + Math.pow(r(), 3) * 5);
+      const big = r() < 0.02;
+      size[i] = big ? 3.6 + r() * 3 : (inBand ? 1.1 + Math.pow(r(), 3) * 1.6 : 1.2 + Math.pow(r(), 3) * 2.2);
       ph[i] = r();
       const c = palette[Math.floor(r() * palette.length)];
       const b = 0.4 + r() * 0.6;

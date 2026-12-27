@@ -1,5 +1,5 @@
 // Background space traffic: rockets, flying saucers, satellites, a lost astronaut and tumbling asteroid groups
-// that cross the sky far behind the arena, plus a slow asteroid belt. Purely decorative, never part of the game.
+// that cross the sky far behind the arena, plus a few slow asteroids. Purely decorative, never part of the game.
 // Everything shares one small self-lit shader (no scene lights, no extra shaders to compile mid-match).
 import * as THREE from 'three';
 import { rng } from '../core/util.js';
@@ -127,20 +127,20 @@ export class Traffic {
     const flames = () => [cone(0.5, 0.05, 3.4, -2.5, 0xff8a2a), cone(0.42, 0.9, 15, -2.6, 0x6a5cff)];
     const rock = new THREE.Color(theme.rock2).lerp(new THREE.Color(0x8a7f92), 0.55), dark = rock.clone().multiplyScalar(0.45);
     const cluster = new THREE.Group(), rk = rng(77);
-    this.rocks = Array.from({ length: 6 }, (_, i) => { const m = new THREE.Mesh(rockGeo(i + 3, dark, rock), this.mat); m.position.set((rk() - 0.5) * 11, (rk() - 0.5) * 7, (rk() - 0.5) * 8); m.scale.setScalar(i ? 0.35 + rk() * 0.9 : 2.1); m.userData.s = 0.3 + rk() * 0.8; cluster.add(m); return m; });
+    this.rocks = Array.from({ length: 3 }, (_, i) => { const m = new THREE.Mesh(rockGeo(i + 3, dark, rock), this.mat); m.position.set((rk() - 0.5) * 11, (rk() - 0.5) * 7, (rk() - 0.5) * 8); m.scale.setScalar(i ? 0.35 + rk() * 0.9 : 2.1); m.userData.s = 0.3 + rk() * 0.8; cluster.add(m); return m; });
     this.kinds = {
       rocket: craft(rocketGeo(0xf4f6ff, 0xff3f5f), ...flames()), rocket2: craft(rocketGeo(0xffd23f, 0x7a3cff), ...flames()),
       ufo: craft(saucerGeo(0xc8d0ea, 0x2ef2ff), cone(0.7, 2.3, 7, -0.6, 0x5fffd0)), ufo2: craft(saucerGeo(0xb08aff, 0xff3fa4), cone(0.7, 2.3, 7, -0.6, 0xff7ae0)),
       satellite: craft(satelliteGeo()), astronaut: craft(astronautGeo()), asteroids: add(cluster),
     };
-    // the belt: rocks of all sizes strung out behind the arena
-    const n = low ? 26 : 60; this.belt = new THREE.InstancedMesh(rockGeo(21, dark, rock), this.mat, n); this.belt.frustumCulled = false; group.add(this.belt);
+    // a handful of lone rocks drifting behind the arena
+    const n = low ? 5 : 9; this.belt = new THREE.InstancedMesh(rockGeo(21, dark, rock), this.mat, n); this.belt.frustumCulled = false; group.add(this.belt);
     const r = rng(4242);
     this.beltData = Array.from({ length: n }, () => ({ a: -1.7 + r() * 3.4, off: (r() + r() - 1), R: 125 + r() * 90, s: 0.5 + Math.pow(r(), 4) * 4.2, rx: r() * 6, ry: r() * 6, sp: 0.1 + r() * 0.35 }));
   }
 
   spawn(cam) {
-    if (!this.bag.length) this.bag = ['rocket', 'ufo', 'asteroids', 'satellite', 'shower', 'rocket2', 'astronaut', 'ufo2', 'asteroids'].sort(() => Math.random() - 0.5);
+    if (!this.bag.length) this.bag = ['rocket', 'ufo', 'asteroids', 'satellite', 'shower', 'rocket2', 'astronaut', 'ufo2'].sort(() => Math.random() - 0.5);
     const kind = this.bag.pop(); if (kind === 'shower') { this.shower = true; return; }
     const o = this.kinds[kind]; if (this.live.some((l) => l.o === o)) return;
     // start just off one side of the screen, leave on the other, far behind the arena
