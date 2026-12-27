@@ -287,7 +287,7 @@ export class Sky {
     this.planetMat.uniforms.uTime.value = this.t;
     this.planet.rotation.y += dt * 0.01;
     if (this.moon) this.moon.rotation.y += dt * 0.006;
-    if (this.traffic) { this.traffic.update(dt, camera); if (this.traffic.shower) { this.traffic.shower = false; this.shower = 14; this.showerA = (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.5; this.meteorCd = 0; } }
+    if (this.traffic) { this.traffic.update(dt, camera); if (this.traffic.shower) { this.traffic.shower = false; this.shower = 5; this.showerA = (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.5; this.meteorCd = 0; } }
     this.updateMeteors(dt, camera);
     // dome follows camera so it is effectively at infinity
     this.dome.position.copy(camera.position); this.stars.position.copy(camera.position);
@@ -303,21 +303,22 @@ export class Sky {
       if (s.life <= 0) {
         if (this.meteorCd > 0) continue;
         const rain = this.shower > 0; if (rain) this.shower--; // a shower: many in a row, all falling the same way
-        this.meteorCd = rain ? 0.08 + Math.random() * 0.22 : 1.8 + Math.random() * 3;
-        // start somewhere on screen, mostly in the open sky beside the arena, and streak across the view
+        this.meteorCd = rain ? 0.15 + Math.random() * 0.35 : 7 + Math.random() * 8;
+        // enter from above the screen, mostly over the open sky beside the arena, and streak down until out of view
         const h = Math.tan(camera.fov * Math.PI / 360) * 240, w = h * camera.aspect, e = camera.matrixWorld.elements;
-        const edge = Math.random() < 0.75, sd = Math.random() < 0.5 ? -1 : 1, sx = sd * w * (edge ? 0.68 + Math.random() * 0.3 : Math.random() * 0.68), sy = (edge ? Math.random() * 1.3 - 0.2 : 0.7 + Math.random() * 0.35) * h;
+        const edge = Math.random() < 0.75, sd = Math.random() < 0.5 ? -1 : 1, sx = sd * w * (edge ? 0.68 + Math.random() * 0.3 : Math.random() * 0.68), sy = h + 18;
         s.m.position.set(sx, sy, -240).applyMatrix4(camera.matrixWorld);
-        const a = rain ? this.showerA + (Math.random() - 0.5) * 0.15 : (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.9; const c = Math.cos(a), d = edge ? -1.3 : -0.35;
+        const a = rain ? this.showerA + (Math.random() - 0.5) * 0.15 : (Math.random() < 0.5 ? 0 : Math.PI) + (Math.random() - 0.5) * 0.9; const c = Math.cos(a), d = edge ? -1.6 : -1;
         s.v.set(e[0] * c + e[4] * d, e[1] * c + e[5] * d, e[2] * c + e[6] * d).normalize().multiplyScalar(150 + Math.random() * 110);
-        s.life = s.t = 0.55 + Math.random() * 0.35; s.m.visible = true;
+        s.life = s.t = 4; s.m.visible = true;
       }
-      s.t -= dt; if (s.t <= 0) { s.life = 0; s.m.visible = false; continue; }
+      s.t -= dt; _a.copy(s.m.position).applyMatrix4(camera.matrixWorldInverse); const hh = -_a.z * Math.tan(camera.fov * Math.PI / 360);
+      if (s.t <= 0 || (s.life - s.t > 0.3 && (_a.y < -hh - 16 || Math.abs(_a.x) > hh * camera.aspect + 16))) { s.life = 0; s.m.visible = false; continue; }
       s.m.position.addScaledVector(s.v, dt);
       // align the streak with its on-screen motion
       _a.copy(s.m.position).project(camera); _b.copy(s.m.position).addScaledVector(s.v, 0.02).project(camera);
       s.m.material.rotation = Math.atan2(_b.y - _a.y, (_b.x - _a.x) * camera.aspect);
-      const k = s.t / s.life; s.m.material.opacity = Math.sin(k * Math.PI) * 0.95; s.m.scale.set(30, 1.3, 1);
+      s.m.material.opacity = 0.95; s.m.scale.set(30, 1.3, 1);
     }
   }
 

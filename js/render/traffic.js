@@ -105,12 +105,14 @@ function rockGeo(seed, colA, colB) { // lumpy faceted asteroid with craters
 }
 
 const _d = new THREE.Object3D(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _f = new THREE.Vector3(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _m = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0);
+const _fr = new THREE.Frustum(), _s = new THREE.Sphere();
+const SIZE = { rocket: 22, rocket2: 22, ufo: 9, ufo2: 9, satellite: 6, astronaut: 4, asteroids: 14 }; // reach including flame or beam
 const D2R = Math.PI / 180, ease = (k) => k * k * (3 - 2 * k);
 
 export class Traffic {
   // group: the sky's group (it disposes everything in it on the next build) · low: battery saver keeps just the odd visitor
   constructor(group, theme, low) {
-    this.max = low ? 1 : 3; this.next = 1.2; this.live = []; this.bag = []; this.t = 0; this.shower = false;
+    this.max = 1; this.next = 4; this.live = []; this.bag = []; this.t = 0; this.shower = false;
     const white = new THREE.Color(1, 1, 1);
     this.mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { uTime: { value: 0 }, uKey: { value: new THREE.Color(theme.key) }, uRim: { value: new THREE.Color(theme.rim).lerp(white, 0.2) } } });
     this.fire = new THREE.ShaderMaterial({ // rocket flame and saucer beam: soft cone, bright at the top
@@ -147,30 +149,33 @@ export class Traffic {
     cam.updateMatrixWorld(); cam.matrixWorld.extractBasis(_r, _u, _f); _f.negate();
     const pt = (x, y, d) => new THREE.Vector3().copy(cam.position).addScaledVector(_f, d).addScaledVector(_r, x).addScaledVector(_u, y);
     // the arena fills the middle of the view, so most visitors pass top to bottom (or launch upwards) through the open sky beside it
-    const beside = Math.random() < 0.72, x0 = side * w * (0.82 + Math.random() * 0.08), x1 = side * w * (0.88 + Math.random() * 0.08), top = h + 14, up = fast && Math.random() < 0.75;
-    const from = beside ? (up ? pt(x1, -top, D) : pt(x0, top, D)) : pt(-side * (w + 14), y0, D), to = beside ? (up ? pt(x0, top, D * 1.2) : pt(x1, -top, D)) : pt(side * (w + 14), y1, D * (fast ? 1.25 : 1));
+    const beside = Math.random() < 0.72, x0 = side * w * (0.82 + Math.random() * 0.08), x1 = side * w * (0.88 + Math.random() * 0.08), top = h + 5 + SIZE[kind] * 1.6, out = w + 5 + SIZE[kind] * 1.6, up = fast && Math.random() < 0.75;
+    const from = beside ? (up ? pt(x1, -top, D) : pt(x0, top, D)) : pt(-side * out, y0, D), to = beside ? (up ? pt(x0, top, D * 1.2) : pt(x1, -top, D)) : pt(side * out, y1, D * (fast ? 1.25 : 1));
     const l = { kind, o, a: from, b: to, t: 0, up: _u.clone(), fwd: _f.clone(), ph: Math.random() * 6,
       dur: { rocket: 7, rocket2: 6, ufo: 10, ufo2: 10, satellite: 22, astronaut: 24, asteroids: 18 }[kind] * (0.85 + Math.random() * 0.3) * Math.max(0.55, Math.min(1, cam.aspect / 1.6)) };
     l.bend = beside ? 0 : Math.random() * h * (fast ? 0.12 : 0.06);
     o.scale.setScalar({ rocket: 1.6, rocket2: 1.4, ufo: 1.7, ufo2: 1.45, satellite: 1.6, astronaut: 1.6, asteroids: 1.3 }[kind] * D / 100); o.visible = true; this.live.push(l);
   }
-  place(l, k, out) { return out.copy(l.a).lerp(l.b, k).addScaledVector(l.up, Math.sin(k * Math.PI) * l.bend); }
+  place(l, k, out) { return out.copy(l.a).lerp(l.b, k).addScaledVector(l.up, Math.sin(Math.min(1, k) * Math.PI) * l.bend); }
 
   update(dt, cam) {
     this.t += dt; const t = this.t; this.mat.uniforms.uTime.value = t;
-    if ((this.next -= dt) <= 0) { this.next = 3.5 + Math.random() * 4; if (this.live.length < this.max) this.spawn(cam); }
+    // one visitor at a time, with a quiet stretch after each
+    if (this.live.length < this.max && (this.next -= dt) <= 0) { this.next = 9 + Math.random() * 9; this.spawn(cam); }
+    if (this.live.length) { cam.updateMatrixWorld(); _fr.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); }
     for (let i = this.live.length - 1; i >= 0; i--) {
       const l = this.live[i], o = l.o; let k = (l.t += dt) / l.dur;
-      if (k >= 1) { o.visible = false; this.live.splice(i, 1); continue; }
+      // the camera moves and zooms, so keep flying past the end point until really out of view
+      if (k >= 1 && (k > 4 || !_fr.intersectsSphere(_s.set(o.position, SIZE[l.kind] * o.scale.x)))) { o.visible = false; this.live.splice(i, 1); continue; }
       if (l.kind.startsWith('ufo')) { // glides in, hovers and has a look around, then shoots off
         k = k < 0.4 ? 0.45 * (1 - (1 - k / 0.4) ** 2) : k < 0.8 ? 0.45 + 0.03 * ease((k - 0.4) / 0.4) : 0.48 + 0.52 * ((k - 0.8) / 0.2) ** 3;
         this.place(l, k, o.position).addScaledVector(l.up, Math.sin(t * 2.2 + l.ph) * 0.8);
-        this.place(l, Math.min(1, k + 0.02), _v).sub(o.position).normalize();
+        this.place(l, k + 0.02, _v).sub(o.position).normalize();
         _w.copy(l.up).addScaledVector(l.fwd, -0.4).addScaledVector(_v, k > 0.5 ? 0.6 : 0.12 * Math.sin(t * 1.7)).normalize(); // tipped so the dome and pilot face us
         _v.copy(l.fwd).negate(); _r.crossVectors(_w, _v).normalize(); _f.crossVectors(_r, _w); o.quaternion.setFromRotationMatrix(_m.makeBasis(_r, _w, _f));
       } else {
         this.place(l, k, o.position);
-        if (l.kind.startsWith('rocket')) { this.place(l, Math.min(1.02, k + 0.01), _v).sub(o.position).normalize(); o.quaternion.setFromUnitVectors(UP, _v); o.rotateY(t * 0.9 + l.ph); }
+        if (l.kind.startsWith('rocket')) { this.place(l, k + 0.01, _v).sub(o.position).normalize(); o.quaternion.setFromUnitVectors(UP, _v); o.rotateY(t * 0.9 + l.ph); }
         else if (l.kind === 'asteroids') { o.rotation.set(0, t * 0.05, 0); for (const m of this.rocks) m.rotation.set(t * m.userData.s, t * m.userData.s * 0.7, 0); }
         else o.rotation.set(l.ph + t * 0.23, l.ph * 2 + t * 0.31, t * 0.17);
       }
