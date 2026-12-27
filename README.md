@@ -26,7 +26,7 @@ Every keyboard key can be changed in **Settings → Controls** (click a key, pre
 
 The arena shrinks during each round. When the timer hits 0:00, it's **sudden death**.
 
-The menus react to the mouse: stars that dodge the cursor and flare into sparkles, northern lights that rise toward it, glittering comets that bend its way, a supernova now and then, a soft pointer glow with a faint trail, and light ripples on the buttons. Battery saver (Graphics: Low) turns all of it off.
+The menus react to the mouse: stars that dodge the cursor and flare into sparkles, northern lights in the sky behind the island that stir around it (click the sky to send a wave of light through them), glittering comets that bend its way, a supernova now and then, a soft pointer glow with a faint trail, and light ripples on the buttons. Battery saver (Graphics: Low) turns all of it off.
 
 ## Fighters
 All twelve fighters have the same weight, speed and power. What sets them apart is their ability:
@@ -55,6 +55,7 @@ All twelve fighters have the same weight, speed and power. What sets them apart 
 - **Settings → Music** picks the music style, in the menus and in matches: Original, Christmas, Halloween, Easter, Summer, Autumn, Lunar New Year or Arcade. Each style has its own menu theme, its own character-select track, two battle tracks and its own percussion (sleigh bells, a church bell, birdsong, beach shakers and clave, a frame drum, gongs and temple blocks, chiptune noise). **Random** picks a new style every time the music changes scene (title, lobby, a new match) and keeps it for the whole match. The Christmas tracks are arrangements of public-domain carols (Jingle Bells, God Rest Ye Merry Gentlemen, Deck the Halls); every other track was written for the game.
 - **Settings → Soundtrack** plays one favourite track everywhere (menus, lobby and matches) and switches to it straight away. Match point, sudden death and podium music still play on top of it. Tracks are grouped by style and named by where they normally play: Menu, Lobby or In-game. Auto plays each screen's and arena's own track in the current style.
 - **Event music:** the lobby, match point (someone needs one more round), sudden death and the podium (a victory anthem, or a "next time" theme when someone else wins) each have their own track. When it comes down to two fighters a tension sting plays, and the music goes muffled while the game is paused.
+- **Settings → Christmas look** (on by default) puts snow, trees, presents and fairy lights around every arena and snow on the title. It is only decoration: turn it off for the plain space look.
 - **Settings → Casual music** is on by default. Turn it off for hype mode: the music (menus and matches) gets a funk groove with syncopated kicks, slap bass, guitar scratches and claps, plus a beat drop at every new section. Flipping the switch builds up and drops into the new style on the next bar.
 - To play on your home Wi-Fi, double-click `play-lan.bat` (Windows) or run `python serve.py`. It prints the address for other devices (like `http://192.168.x.x:8765`), and the lobby's **Copy invite link** button uses that address automatically. Any other web server works too, but then invite links copied at `localhost` only work on that computer. Opening `index.html` directly from disk does not work.
 

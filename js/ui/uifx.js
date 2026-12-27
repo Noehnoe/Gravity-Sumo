@@ -1,6 +1,7 @@
 // UI effects layer over the menus. Deliberately few effects, each with its own look:
 //  - star field: three depth layers of floating stars that swirl out of the cursor's way and spring back
 //  - button press: an ink ripple of light inside the button (CSS, from the click point)
+//  - hover: a few sparks slip out of the button's edge; press: a burst from the click point (snowflakes with the Christmas look)
 //  - main buttons (HOST, READY, START…): a gravity implosion, shards pulled into the click, then a pop
 //  - click on empty space: one thin gravity ring
 //  - behind the menus: northern lights that stir around the cursor (click the sky for a wave of light), comets that shed glitter, now and then a supernova
@@ -8,11 +9,10 @@
 //  - at the cursor: a soft glow with a short, faint light trail
 // plus a cursor spotlight on buttons and a gentle camera lean toward the mouse. Buttons themselves never move with the mouse.
 // Purely cosmetic and local: nothing here touches the game state or the network.
-import { Aurora } from './aurora.js';
 
 const COLORS = { pink: [255, 63, 164], cyan: [46, 242, 255], violet: [166, 77, 255], gold: [255, 210, 63], white: [255, 255, 255] };
 const STAR_COLORS = ['white', 'cyan', 'violet', 'white', 'pink', 'cyan', 'white', 'gold'];
-const REACT = '.mbtn, .btn, .chip, .kb, .arena, .code-box, .icon-btn, .seg';
+const REACT = '.mbtn, .btn, .chip, .kb, .arena, .code-box, .icon-btn, .seg, .name-chip, .pc-lvl, .pc-x';
 const BIG = '.mbtn.primary, .btn.primary, .btn.ready, .btn.big';
 const LAYERS = [ // far → near: size, speed, how strongly the cursor pushes, how wide its reach
   { share: 0.5, size: 0.45, drift: 0.5, push: 0.45, reach: 120, alpha: 0.5 },
@@ -42,12 +42,19 @@ function glintSprite([r, g, b]) { // four-pointed sparkle
   for (let i = 1; i <= 4; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 2; x.quadraticCurveTo(0, 0, Math.cos(a) * 48, Math.sin(a) * 48); }
   x.fill(); return c;
 }
+function flakeSprite() { // six-armed snowflake
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'); x.translate(32, 32); x.lineCap = 'round'; x.strokeStyle = '#f4faff'; x.shadowColor = '#8fdcff'; x.shadowBlur = 5; x.lineWidth = 3.2;
+  for (let i = 0; i < 6; i++) { x.rotate(Math.PI / 3); x.beginPath(); x.moveTo(0, 0); x.lineTo(0, -26); x.moveTo(-7, -23); x.lineTo(0, -16); x.lineTo(7, -23); x.moveTo(-5, -14); x.lineTo(0, -9); x.lineTo(5, -14); x.stroke(); }
+  return c;
+}
 const rgba = (k, a) => { const [r, g, b] = COLORS[k] || COLORS.white; return `rgba(${r},${g},${b},${a})`; };
 
 export class UIFx {
   // active(): true while menus or a modal are showing (not during play); lowFx(): battery saver
-  constructor(ui, { active, lowFx, onPointer }) {
-    this.ui = ui; this.active = active; this.lowFx = lowFx; this.onPointer = onPointer;
+  constructor(ui, { active, lowFx, onPointer, aurora, onHover }) {
+    this.onHover = onHover; this.sparks = []; this.flake = flakeSprite(); this.hoverT = 0;
+    this.ui = ui; this.active = active; this.lowFx = lowFx; this.onPointer = onPointer; this.aurora = aurora; // aurora(): the northern lights in the 3D sky (render/aurora.js)
     this.reduced = matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     // two layers: the star field behind the menus, click effects in front of them
     this.cv = document.createElement('canvas'); this.cv.className = 'uifx uifx-back';
@@ -56,20 +63,18 @@ export class UIFx {
     this.x = this.cv.getContext('2d'); this.xf = this.cf.getContext('2d');
     this.sprites = {}; this.soft = {}; for (const k in COLORS) { this.sprites[k] = glowSprite(COLORS[k]); this.soft[k] = softSprite(COLORS[k]); }
     this.glints = {}; for (const k in COLORS) this.glints[k] = glintSprite(COLORS[k]);
-    this.aurora = new Aurora();
     this.dust = []; this.novas = []; this.novaT = 4;
     this.shards = []; this.rings = []; this.stars = []; this.trail = []; this.comets = []; this.cometT = 1.2; this.t = 0; this.glowK = 0; this.glowS = 1;
     this.mouse = null; this.mv = { x: 0, y: 0 }; this.last = performance.now(); this.wasDrawing = false;
     this.resize(); addEventListener('resize', () => this.resize());
     this.bind();
-    const loop = (t) => { requestAnimationFrame(loop); this.frame(t); };
+    const loop = (t) => { requestAnimationFrame(loop); const cap = document.body.classList.contains('saver') ? 30 : 60; if (t - this.last >= 1000 / cap - 3) this.frame(t); };
     requestAnimationFrame(loop);
   }
   resize() {
     this.dpr = Math.min(devicePixelRatio || 1, 1.5);
     this.w = innerWidth; this.h = innerHeight;
     for (const c of [this.cv, this.cf]) { c.width = Math.round(this.w * this.dpr); c.height = Math.round(this.h * this.dpr); }
-    this.aurora.resize(this.w, this.h);
     const n = this.reduced ? 0 : Math.round(Math.min(30, Math.max(12, (this.w * this.h) / 40000)));
     this.stars = [];
     LAYERS.forEach((L, li) => { for (let i = 0; i < Math.round(n * L.share); i++) this.stars.push(this.newStar(li, true)); });
@@ -95,8 +100,8 @@ export class UIFx {
     addEventListener('pointerdown', (e) => {
       if (!this.active()) return;
       const el = e.target.closest?.(REACT);
-      if (el && !el.disabled) { this.ripple(el, e); if (el.matches(BIG) && !this.reduced) this.implode(e.clientX, e.clientY, el.classList.contains('ready') ? 'gold' : 'pink'); }
-      else if (!el && !e.target.closest?.('input, select, label, a')) this.rings.push({ x: e.clientX, y: e.clientY, t: 0, life: 0.7, max: 90, c: 'cyan' }), this.aurora.pulse(e.clientX / this.w * 2 - 1, 1 - e.clientY / this.h * 2, 1.2);
+      if (el && !el.disabled) { this.ripple(el, e); this.burst(e.clientX, e.clientY); if (el.matches(BIG) && !this.reduced) this.implode(e.clientX, e.clientY, el.classList.contains('ready') ? 'gold' : 'pink'); }
+      else if (!el && !e.target.closest?.('input, select, label, a')) this.rings.push({ x: e.clientX, y: e.clientY, t: 0, life: 0.7, max: 90, c: 'cyan' }), this.aurora()?.pulse(e.clientX / this.w * 2 - 1, 1 - e.clientY / this.h * 2, 1.2);
       // touch: a tap also scatters the stars around it
       if (e.pointerType !== 'mouse') this.scatter(e.clientX, e.clientY, 220, 380);
     }, { passive: true });
@@ -124,6 +129,36 @@ export class UIFx {
     this.rings.push({ x, y, t: -0.3, life: 0.55, max: 120, c, bold: true });
     setTimeout(() => this.scatter(x, y, 260, 520), 300);
   }
+  spark(x, y, vx, vy, s, life) {
+    if (this.sparks.length > 90) this.sparks.shift();
+    const snow = document.body.classList.contains('xmas') && Math.random() < 0.65;
+    this.sparks.push({ x, y, vx, vy, s: snow ? s * 1.25 : s, life, t: 0, a: Math.random() * 6.28, w: (Math.random() - 0.5) * 5, im: snow ? this.flake : this.glints[STAR_COLORS[(Math.random() * STAR_COLORS.length) | 0]], snow });
+  }
+  // press: a small fountain from the click point
+  burst(x, y) {
+    if (this.reduced || this.lowFx()) return;
+    for (let i = 0; i < 16; i++) { const a = (i / 16) * 6.283 + Math.random() * 0.4, v = 90 + Math.random() * 190; this.spark(x, y, Math.cos(a) * v, Math.sin(a) * v - 50, 5 + Math.random() * 6, 0.5 + Math.random() * 0.45); }
+  }
+  // hover: a few sparks leave the button all around its edge
+  edge(el) {
+    const r = el.getBoundingClientRect(), n = Math.round(Math.min(11, 5 + r.width / 60)), P = 2 * (r.width + r.height);
+    for (let i = 0; i < n; i++) {
+      let d = ((i + Math.random()) / n) * P, x, y, nx = 0, ny = 0;
+      if (d < r.width) { x = r.left + d; y = r.top; ny = -1; } else if ((d -= r.width) < r.height) { x = r.right; y = r.top + d; nx = 1; }
+      else if ((d -= r.height) < r.width) { x = r.right - d; y = r.bottom; ny = 1; } else { x = r.left; y = r.bottom - (d - r.width); nx = -1; }
+      const v = 26 + Math.random() * 40; this.spark(x, y, nx * v + (Math.random() - 0.5) * 30, ny * v - 12, 3.5 + Math.random() * 4, 0.5 + Math.random() * 0.4);
+    }
+  }
+  drawSparks(x, dt) {
+    const damp = Math.exp(-dt * 2.6);
+    for (let i = this.sparks.length - 1; i >= 0; i--) {
+      const p = this.sparks[i], k = (p.t += dt) / p.life; if (k >= 1) { this.sparks.splice(i, 1); continue; }
+      p.vx *= damp; p.vy = p.vy * damp + (p.snow ? 90 : 150) * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.a += p.w * dt;
+      const s = p.s * Math.min(1, p.t * 14) * (1 - k * 0.45);
+      x.save(); x.translate(p.x, p.y); x.rotate(p.a); x.globalAlpha = Math.min(1, (1 - k) * 1.7); x.drawImage(p.im, -s, -s, s * 2, s * 2); x.restore();
+    }
+    x.globalAlpha = 1;
+  }
   // a shove for every star near (x, y): used by taps and by the implosion's pop
   scatter(x, y, reach, power) {
     for (const p of this.stars) {
@@ -131,14 +166,18 @@ export class UIFx {
       if (d < reach && d > 0.1) { const k = (1 - d / reach) * power * LAYERS[p.li].push; p.ovx += (dx / d) * k; p.ovy += (dy / d) * k; }
     }
   }
-  // spotlight + magnetic pull on the element under the cursor, 3D tilt on the panel around it
+  // spotlight, sparks and a soft sound on the element under the cursor
   react(e) {
     const el = e.target.closest?.(REACT);
     if (el !== this.spotEl) {
       const old = this.spotEl;
       if (old) old.classList.remove('spot-on');
       this.spotEl = el;
-      if (el) { this.spotOf(el); el.classList.add('spot-on'); }
+      if (el) {
+        this.spotOf(el); el.classList.add('spot-on');
+        const now = performance.now();
+        if (!el.disabled && this.active() && now - this.hoverT > 70) { this.hoverT = now; this.onHover?.(el); if (!this.reduced && !this.lowFx()) this.edge(el); }
+      }
     }
     if (el) {
       const r = el.getBoundingClientRect();
@@ -149,14 +188,15 @@ export class UIFx {
   frame(t) {
     const dt = Math.min(0.05, (t - this.last) / 1000); this.last = t;
     const on = this.active() && !document.hidden && !this.lowFx();
-    const low0 = this.lowFx();
-    if (low0) { this.shards.length = 0; this.rings.length = 0; } // battery saver: the effects layer is off entirely
-    const busy = this.shards.length || this.rings.length;
+    const low0 = this.lowFx(), au = this.aurora(), m = this.mouse;
+    if (au) { au.want = on && !this.reduced; au.mouse = m && [m.x / this.w * 2 - 1, 1 - m.y / this.h * 2]; }
+    if (low0) { this.shards.length = 0; this.rings.length = 0; this.sparks.length = 0; } // battery saver: the effects layer is off entirely
+    const busy = this.shards.length || this.rings.length || this.sparks.length;
     if (!on && !busy) { if (this.wasDrawing) { for (const x of [this.x, this.xf]) { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, this.cv.width, this.cv.height); } this.wasDrawing = false; } return; }
     this.wasDrawing = true;
     const low = this.lowFx();
     for (const c of [this.x, this.xf]) { c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.clearRect(0, 0, this.w, this.h); c.globalCompositeOperation = 'lighter'; }
-    if (on) { this.t += dt; this.drawAurora(dt); this.drawNovas(dt); this.drawComets(dt); this.drawDust(dt); this.drawStars(dt, low); this.drawCursor(dt); }
+    if (on) { this.t += dt; this.drawNovas(dt); this.drawComets(dt); this.drawDust(dt); this.drawStars(dt, low); this.drawCursor(dt); }
     this.x.globalAlpha = 1; this.x.globalCompositeOperation = 'source-over';
     const x = this.xf;
     // gravity rings (the bold one is the implosion's pop, it waits for the shards to land)
@@ -178,14 +218,10 @@ export class UIFx {
       x.beginPath(); x.moveTo(-L, 0); x.lineTo(0, -1.6); x.lineTo(L * 0.4, 0); x.lineTo(0, 1.6); x.closePath(); x.fill();
       x.restore();
     }
+    this.drawSparks(x, dt);
     x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
   }
 
-  // northern lights (aurora.js); they stir and brighten around the cursor
-  drawAurora(dt) {
-    const m = this.mouse, c = this.aurora.render(dt, this.t, m && [m.x / this.w * 2 - 1, 1 - m.y / this.h * 2]); if (!c) return;
-    const x = this.x; x.globalAlpha = 0.95 * this.aurora.in; x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, this.w, this.h); x.globalAlpha = 1;
-  }
   // every so often a star goes supernova: flash, sparkle, a soft shell, and a shove for the stars around it
   drawNovas(dt) {
     const x = this.x;

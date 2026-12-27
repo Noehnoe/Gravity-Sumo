@@ -12,12 +12,14 @@ import { NAMES_LOCKED, isPresetName } from '../core/settings.js';
 const normalizeCode = ARENA ? normalizeIUCode : lanCode;
 const CODE_LEN = ARENA ? 12 : 4;
 const codeBoxes = () => Array.from({ length: CODE_LEN }, (_, i) => `<span class="code-box${ARENA && i % 4 === 3 && i < CODE_LEN - 1 ? ' gap' : ''}"></span>`).join('');
-import { portrait, portraitSlot, paintPortraits } from '../render/portraits.js';
+import { portraitSlot, paintPortraits } from '../render/portraits.js';
 import { MUSIC_STYLES, TRACK_GROUPS } from '../audio/music.js';
 import { TouchControls } from '../input/touch.js';
 import { cssHex, isTouchDevice, clamp } from '../core/util.js';
-import { SUDDEN_DEATH } from '../sim/arena.js';
+import { SUDDEN_DEATH, edgeDistance } from '../sim/arena.js';
 import { UIFx } from './uifx.js';
+import { snowTitle } from './snowcap.js';
+import { warmUI } from './warmup.js';
 import { KEY_ACTIONS, defaultKeys, keyLabel, keysLabel, normCode } from '../core/keys.js';
 
 const $ = (root, sel) => root.querySelector(sel);
@@ -85,6 +87,8 @@ function emoteLabel(K) {
   return l.join() === 'Digit1,Digit2,Digit3,Digit4' ? '1–4' : l.map(keyLabel).join(' ');
 }
 
+// every style the big mid-screen banner uses
+const BANNER_LOOKS = [['c', '<div class="count">3</div>'], ['g', '<div class="go">SUMO!</div>'], ['sdb', '<div class="sd-b">SUDDEN DEATH</div><div class="sub">A</div>'], ['kom', '<div class="ko-me">KNOCKED OUT</div>'], ['koy', '<div class="ko-you">K.O.!</div>'], ['re', '<div class="re">YOU WIN</div><div class="sub">A</div>']];
 export class UI {
   constructor(game) {
     this.game = game;
@@ -110,14 +114,30 @@ export class UI {
     this.fx = new UIFx(this, {
       active: () => this.screen !== 'hud' || !!this.modalOpen,
       lowFx: () => game.renderer?.q?.name === 'low',
+      aurora: () => game.view?.aurora,
+      onHover: () => this.sfx('hover'),
       onPointer: (x, y) => { const c = game.view?.cam; if (c) c.pointerT = { x, y }; },
     });
     this.show('title');
     this.refreshName();
+    snowTitle($(this.root, '.logo'));
     addEventListener('keydown', (e) => {
       if (e.code === 'Escape') { if (this.modalOpen) this.closeModals(); else if (this.screen === 'hud') this.openPause(); else if (this.screen === 'join' || this.screen === 'lobby') this.leaveToTitle(); }
       if (e.code === 'Enter' && this.screen === 'title' && !this.modalOpen && document.activeElement?.tagName !== 'INPUT') this.go('practice');
     });
+  }
+
+  // see warmup.js: fills the copies of the lobby and match screens with sample content, so their looks are ready too
+  warm() {
+    const c = 'style="--c:#ff3fa4;--f:#ff3fa4;--a:#33f0ff;--b:#7b5cff"';
+    const card = `<div class="pcard me" ${c}><div class="pc-num">P1</div><div class="pc-por"><canvas class="por" width="8" height="8"></canvas></div><div class="pc-info"><div class="pc-name">A<em>YOU</em><em class="h">HOST</em></div><div class="pc-f">A</div></div><button class="pc-lvl lvl-hard">HARD</button><button class="pc-x">x</button></div><div class="pcard bot" ${c}><div class="pc-name">BOT</div><button class="pc-lvl lvl-normal">N</button></div><div class="pcard empty" ${c}><button class="pc-add">ADD</button></div>`;
+    const fill = { '.players': card, '.arenas': `<button class="arena sel" ${c}><b>A</b><small>a</small></button><button class="arena rnd" ${c}><b>A</b></button>`, '.rounds': '<button class="seg sel">5</button><button class="seg">3</button>', '.cta': '<button class="btn big primary"><span>START MATCH</span></button>',
+      '.finfo': '<div class="fi-top"><button class="arrow">x</button><div class="fi-name"><div class="fi-title">A</div><h2>ORBIT</h2></div></div><div class="fi-dots"><i class="on"></i><i></i></div><p class="fi-blurb">a</p><div class="fi-passive"><div class="fi-ab"><small>A</small><em>8s</em></div><b>A</b><span>a</span></div>',
+      '.chips': `<div class="chip-p me" ${c}><div class="cp-por"></div><div class="cp-body"><div class="cp-name">YOU</div><div class="cp-pips"><i class="on"></i><i></i></div></div></div><div class="chip-p dead" ${c}><div class="cp-name">A</div></div>`, '.timer': '0:45', '.round': 'ROUND 1', '.tags': `<div class="tag me" ${c}><b>YOU</b><i></i></div><div class="tag" ${c}><b>A</b></div>`,
+      '.abil': `<div class="ab ready" ${c}><kbd>E</kbd><div class="ab-t"><b>A</b><small>a</small></div><div class="ab-cd"><i></i><span>1.0s</span></div></div><div class="ab ab-sig cd" ${c}><kbd>E</kbd><b>A</b></div>`, '.ko-feed': `<div class="ko-row"><b style="color:#fff">A</b> ✦ <b>B</b></div>`,
+      '.results': `<div class="res-card" ${c}><div class="res-label">VICTORY</div><div class="res-por"></div><h1>YOU</h1><div class="res-f">a</div><table class="res-table"><tr class="w"><td>A</td></tr></table><button class="btn big primary">A</button></div>` };
+    const banners = BANNER_LOOKS.map(([k, h]) => `<div class="banner on ${k}">${h}</div>`).join('');
+    return warmUI(this.root, (e) => { for (const k in fill) { const t = e.querySelector(k); if (t) { t.innerHTML = fill[k]; if (k === '.results') t.classList.add('on'); } } if (e.dataset.scr === 'hud') e.insertAdjacentHTML('beforeend', banners + `<div class="cdpop">1.0s</div><div class="toast">A</div>`); });
   }
 
   // ------------------------------------------------------------------ helpers
@@ -252,12 +272,12 @@ export class UI {
       if (a === 'prev' || a === 'next') this.cycleFighter(a === 'prev' ? -1 : 1);
       else if (a === 'leave') this.leaveToTitle();
       else if (a === 'start') { if (s.isHost && s.start()) this.sfx('start'); }
-      else if (a === 'ready') { this.myReady = !this.myReady; s.setReady(this.myReady); }
+      else if (a === 'ready') { this.myReady = !this.myReady; s.setReady(this.myReady); this.sfx(this.myReady ? 'ready' : 'unready'); }
       else if (a === 'addbot') s.addBot(slot);
       else if (a === 'botlvl') s.cycleBot(slot);
       else if (a === 'botf') s.cycleBotFighter(slot, 1);
       else if (a === 'kick') s.kick(slot);
-      else if (a === 'arena') { s.setRandomArena(false); s.setArena(b.dataset.id); }
+      else if (a === 'arena') { this.sfx('arena'); s.setRandomArena(false); s.setArena(b.dataset.id); }
       else if (a === 'random') s.setRandomArena(!s.lobby.randomArena);
       else if (a === 'rounds') { s.setRounds(+b.dataset.n); settings.rounds = +b.dataset.n; saveSettings(); }
       else if (a === 'share') this.share();
@@ -294,6 +314,9 @@ export class UI {
   }
 
   renderLobby(l) {
+    const s0 = this.game.session, people = l.slots.filter((p) => p && p.kind !== 'empty').length;
+    if (s0 && this.lobbyOf === s0 && people !== this.lobbyN) this.sfx(people > this.lobbyN ? 'enter' : 'exit'); // somebody (or a bot) came or went
+    this.lobbyOf = s0; this.lobbyN = people;
     this.lobby = l;
     const s = this.game.session; if (!s) return;
     const L = $(this.root, '[data-scr="lobby"]');
@@ -315,11 +338,11 @@ export class UI {
         return `<div class="pcard empty" style="--c:${c}"><div class="pc-num">P${i + 1}</div>
           ${host ? `<button class="pc-add" data-l="addbot" data-slot="${i}">${ICONS.bot}<span>ADD BOT</span></button>` : '<div class="pc-wait">waiting for player<i>.</i><i>.</i><i>.</i></div>'}</div>`;
       }
-      const f = fdef(p.fighter), img = portrait(f.id);
+      const f = fdef(p.fighter);
       const badge = p.kind === 'bot' ? `<button class="pc-lvl lvl-${p.bot}" ${host ? `data-l="botlvl" data-slot="${i}"` : 'disabled'}>${p.bot.toUpperCase()}</button>` : (p.dropped ? '<span class="pc-state off">OFFLINE</span>' : (p.ready || p.cid === 'host' ? '<span class="pc-state rdy">READY</span>' : '<span class="pc-state">PICKING…</span>'));
       return `<div class="pcard ${me ? 'me' : ''} ${p.kind}" style="--c:${c};--f:${cssHex(f.color)}">
         <div class="pc-num">P${i + 1}</div>
-        <div class="pc-por" ${host && p.kind === 'bot' ? `data-l="botf" data-slot="${i}" title="Change bot fighter"` : ''}>${img ? portraitSlot(f.id) : `<i class="dot"></i>`}</div>
+        <div class="pc-por" ${host && p.kind === 'bot' ? `data-l="botf" data-slot="${i}" title="Change bot fighter"` : ''}>${portraitSlot(f.id)}</div>
         <div class="pc-info"><div class="pc-name">${esc(p.kind === 'bot' ? 'BOT' : p.name)}${me ? '<em>YOU</em>' : ''}${p.cid === 'host' && !offline ? '<em class="h">HOST</em>' : ''}</div><div class="pc-f">${f.name}</div></div>
         ${badge}
         ${host && i !== 0 ? `<button class="pc-x" data-l="kick" data-slot="${i}" aria-label="Remove">${ICONS.x}</button>` : ''}
@@ -376,6 +399,7 @@ export class UI {
     const local = /\/\/(localhost|127\.|\[::1\])/.test(url);
     if (ok && local) this.toast('Copied, but this localhost link only works on this computer. Start the game with play-lan.bat to get a Wi-Fi link.');
     else if (ok) this.toast(ARENA ? 'Room code copied!' : 'Invite link copied!');
+    this.sfx(ok ? 'copy' : 'error');
     if (ok) { if (btn) { btn.textContent = 'Copied ✓'; clearTimeout(this.copyT); this.copyT = setTimeout(() => { btn.textContent = ARENA ? 'Copy room code' : 'Copy invite link'; }, 1800); } }
     else this.toast(ARENA ? `Tell your friends this code: ${code}` : `Couldn't copy — share this: ${url}`);
   }
@@ -397,9 +421,9 @@ export class UI {
     const H = $(this.root, '[data-scr="hud"]');
     this.cfg = cfg; this.localSlot = localSlot;
     $(H, '.chips').innerHTML = cfg.players.map((p) => {
-      const f = fdef(p.fighter), img = portrait(f.id);
+      const f = fdef(p.fighter);
       return `<div class="chip-p ${p.slot === localSlot ? 'me' : ''}" data-slot="${p.slot}" style="--c:${slotCss(p.slot)};--f:${cssHex(f.color)}">
-        <div class="cp-por">${img ? portraitSlot(f.id) : ''}</div>
+        <div class="cp-por">${portraitSlot(f.id)}</div>
         <div class="cp-body"><div class="cp-name">${esc(p.slot === localSlot ? 'YOU' : p.name)}</div>
         <div class="cp-pips">${Array.from({ length: cfg.roundsToWin }, () => '<i></i>').join('')}</div></div></div>`;
     }).join('');
@@ -461,6 +485,12 @@ export class UI {
 
   setQualityHint() { const el = this.root.querySelector('.q-hint'); if (el) el.textContent = (QUALITY_INFO[settings.quality] || '').replace(/^[^:]+: /, ''); }
 
+  // a quick double knock when you get dangerously close to the rim (once per visit)
+  edgeWarning(v, me) {
+    const def = this.game.view.arenaDef; if (!def || v.phase !== 'play' || me.state !== 'alive' || !v.arena) { this.nearEdge = false; return; }
+    const d = edgeDistance(def, v.arena, me.x, me.z);
+    if (d < 0.55 && !this.nearEdge) { this.nearEdge = true; this.sfx('edge'); } else if (d > 1.5) this.nearEdge = false;
+  }
   cdPop(html, me, cam, w, h) {
     this.cdEl?.remove();
     _v.set(me.x, (me.y || 0) + 1.7, me.z).project(cam);
@@ -485,6 +515,7 @@ export class UI {
       const ready = cd <= 0.001;
       const frac = max > 0 ? Math.max(0, Math.min(1, 1 - cd / max)) : 1;
       r.style.setProperty('--p', frac.toFixed(3));
+      if (name === 'abil') { if (ready && !extra && this.abilWait && me.state === 'alive') this.sfx('recharged'); this.abilWait = !ready; }
       r.classList.toggle('ready', ready && !extra);
       set(r.querySelector('.ab-cd span'), 'textContent', extra || (ready ? 'READY' : cd.toFixed(1) + 's'));
     };
@@ -517,7 +548,7 @@ export class UI {
       const txt = v.sd ? 'SUDDEN DEATH' : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
       if (tl.textContent !== txt) tl.textContent = txt;
       tl.classList.toggle('sd', !!v.sd); tl.classList.toggle('low', !v.sd && left < 10);
-      const sec = Math.ceil(left); if (!v.sd && sec <= 5 && sec !== this.lastSecond && v.phase === 'play') { this.lastSecond = sec; if (sec > 0) this.sfx('tick'); }
+      const sec = Math.ceil(left); if (!v.sd && sec <= 5 && sec !== this.lastSecond && v.phase === 'play') { this.lastSecond = sec; if (sec > 0) this.sfx('hurry'); }
     } else if (v.phase === 'intro') { const txt = `${Math.floor(SUDDEN_DEATH / 60)}:${String(SUDDEN_DEATH % 60).padStart(2, '0')}`; if (tl.textContent !== txt) tl.textContent = txt; tl.classList.remove('sd', 'low'); }
     const rl = this.hq(H, '.round'), rtxt = `ROUND ${v.round}`; if (rl.textContent !== rtxt) rl.textContent = rtxt;
     H.classList.toggle('ended', v.phase === 'matchEnd');
@@ -548,6 +579,7 @@ export class UI {
       this.touch.update(me);
       if (!isTouchDevice()) this.updateAbilities(me);
       this.cooldownPresses(v, me, cam, w, h);
+      this.edgeWarning(v, me);
     }
     this.lastHud = v;
     // client stall warning
@@ -583,7 +615,7 @@ export class UI {
         this.koFeed.prepend(row); setTimeout(() => row.classList.add('out'), 3500); setTimeout(() => row.remove(), 4000);
         while (this.koFeed.children.length > 4) this.koFeed.lastChild.remove();
         if (e.s === this.localSlot) this.banner('<div class="ko-me">KNOCKED OUT</div>', 'kom', 1400);
-        else if (e.by === this.localSlot) this.banner('<div class="ko-you">K.O.!</div>', 'koy', 900);
+        else if (e.by === this.localSlot) { this.banner('<div class="ko-you">K.O.!</div>', 'koy', 900); this.game.audio?.koHit(this.myKos = (this.myKos || 0) + 1); }
         break;
       }
       case 'pickup': if (e.s === this.localSlot) { const [n, d, c] = PU_INFO[e.type]; this.toast(`${n} — ${d}`, c); } break;
@@ -596,7 +628,7 @@ export class UI {
         break;
       }
       case 'matchEnd': this.showResults(e.w); break;
-      case 'roundStart': this.lastSecond = -1; break;
+      case 'roundStart': this.lastSecond = -1; this.myKos = 0; break;
     }
   }
 
@@ -614,7 +646,7 @@ export class UI {
     R.innerHTML = `
       <div class="res-card" style="--c:${slotCss(winner)};--f:${cssHex(f.color)}">
         <div class="res-label">${me ? 'VICTORY' : 'WINNER'}</div>
-        <div class="res-por">${portrait(f.id) ? portraitSlot(f.id) : ''}</div>
+        <div class="res-por">${portraitSlot(f.id)}</div>
         <h1>${esc(me ? 'YOU' : cfgP?.name || '')}</h1>
         <div class="res-f">${f.name} · ${f.title}</div>
         <table class="res-table"><tr><th></th><th>ROUNDS</th>${w ? '<th>KOs</th><th>FALLS</th>' : ''}</tr>
@@ -665,7 +697,7 @@ export class UI {
       if (k === 'rounds') settings.rounds = +settings.rounds;
       if (k === 'aimStyle') this.game.input.setAim(false);
       saveSettings(); this.game.applySettings();
-      if (e.target.type === 'range') this.sfx('tick');
+      if (e.target.type === 'range') this.sfx('tick'); else if (e.target.type === 'checkbox') this.sfx(e.target.checked ? 'on' : 'off'); else this.sfx('click');
     });
   }
   saveName() {
@@ -676,7 +708,7 @@ export class UI {
   }
   openModal(name) {
     this.closeModals(true);
-    $(this.root, `.modal-${name}`).classList.add('on'); this.modalOpen = name;
+    $(this.root, `.modal-${name}`).classList.add('on'); this.modalOpen = name; this.sfx('open');
     if (name === 'pause' && this.game.session?.offline) this.game.session.paused = true;
     if (name === 'pause') this.game.audio?.muffle(true);
     if (name === 'help') this.paintKeyHints();
@@ -705,6 +737,7 @@ export class UI {
     settings.keys = K; saveSettings(); this.paintControls(); this.paintKeyHints();
   }
   closeModals(silent) {
+    if (!silent && this.modalOpen) this.sfx('close');
     for (const m of this.root.querySelectorAll('.modal.on')) m.classList.remove('on');
     this.binding = null;
     if (this.game.session) this.game.session.paused = false;
@@ -753,7 +786,7 @@ const _v = new THREE.Vector3();
 const TEMPLATE = /* html */`
 <section class="scr scr-title" data-scr="title">
   <div class="title-wrap">
-    <h1 class="logo" aria-label="Gravity Sumo"><span class="l1">${[...'GRAVITY'].map((c, i) => `<i style="--i:${i}">${c}</i>`).join('')}</span><span class="l2">SUMO</span></h1>
+    <h1 class="logo" aria-label="Gravity Sumo"><span class="l1">${[...'GRAVITY'].map((c, i) => `<i style="--i:${i}">${c}</i>`).join('')}</span><span class="l2">${[...'SUMO'].map((c) => `<i>${c}</i>`).join('')}</span></h1>
     <p class="tagline">Knock your friends off the planet.</p>
     <button class="name-chip">PLAYING AS <b class="my-name"></b>${ICONS.edit}</button>
     <nav class="menu">
@@ -854,7 +887,9 @@ const TEMPLATE = /* html */`
   <div class="mscroll">
   <h3 class="set-h"><i>◆</i>DISPLAY</h3>
   <label class="set"><span>Graphics<small class="set-sub q-hint"></small></span><select data-k="quality"><option value="auto">Auto (recommended)</option><option value="low">Low — battery saver</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
+  <label class="set"><span>Battery saver<small class="set-sub">Simpler graphics, 30 fps menus, 60 fps matches</small></span><select data-k="saver"><option value="auto">Auto (when unplugged)</option><option value="on">On</option><option value="off">Off</option></select></label>
   <label class="set"><span>Screen shake</span><input type="checkbox" data-k="shake"><i class="tog"></i></label>
+  <label class="set"><span>Christmas look<small class="set-sub">Snow, trees and fairy lights</small></span><input type="checkbox" data-k="festive"><i class="tog"></i></label>
   <h3 class="set-h"><i>♪</i>AUDIO</h3>
   <label class="set"><span>Master volume</span><input type="range" min="0" max="1" step="0.05" data-k="master"></label>
   <label class="set"><span>Music</span><select data-k="musicTheme">${Object.entries(MUSIC_STYLES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}<option value="random">🎲 Random (new every time)</option></select></label>

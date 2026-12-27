@@ -26,7 +26,7 @@ void main(){
 }`;
 
 // ---- tiny model kit: painted parts merged into one geometry per craft
-function merge(parts) {
+export function merge(parts) {
   const P = [], N = [], C = [], G = [], col = new THREE.Color();
   for (const [geo, color, glow = 0] of parts) {
     const g = geo.index ? geo.toNonIndexed() : geo, p = g.attributes.position, n = g.attributes.normal; col.set(color);
@@ -36,9 +36,9 @@ function merge(parts) {
   const out = new THREE.BufferGeometry(), set = (k, a, s) => out.setAttribute(k, new THREE.BufferAttribute(new Float32Array(a), s));
   set('position', P, 3); set('normal', N, 3); set('color', C, 3); set('glow', G, 1); return out;
 }
-const at = (g, x, y, z, rx = 0, ry = 0, rz = 0) => { g.rotateX(rx); g.rotateY(ry); g.rotateZ(rz); g.translate(x, y, z); return g; };
-const ball = (r, x, y, z, sx = 1, sy = 1, sz = 1, seg = 20) => { const g = new THREE.SphereGeometry(r, seg, Math.round(seg * 0.7)); g.scale(sx, sy, sz); g.computeVertexNormals(); return at(g, x, y, z); };
-const lathe = (pts, seg = 32) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg);
+export const at = (g, x, y, z, rx = 0, ry = 0, rz = 0) => { g.rotateX(rx); g.rotateY(ry); g.rotateZ(rz); g.translate(x, y, z); return g; };
+export const ball = (r, x, y, z, sx = 1, sy = 1, sz = 1, seg = 20) => { const g = new THREE.SphereGeometry(r, seg, Math.round(seg * 0.7)); g.scale(sx, sy, sz); g.computeVertexNormals(); return at(g, x, y, z); };
+export const lathe = (pts, seg = 32) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg);
 
 function rocketGeo(main, trim) { // nose towards +Y, about 6 long
   const parts = [
@@ -104,6 +104,11 @@ function rockGeo(seed, colA, colB) { // lumpy faceted asteroid with craters
   g.computeVertexNormals(); g.setAttribute('color', new THREE.BufferAttribute(C, 3)); g.setAttribute('glow', new THREE.BufferAttribute(G, 1)); return g;
 }
 
+// self-lit painted material; uTime drives the blinking lamps
+export function paintMat(theme) {
+  return new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { uTime: { value: 0 }, uKey: { value: new THREE.Color(theme.key) }, uRim: { value: new THREE.Color(theme.rim).lerp(new THREE.Color(1, 1, 1), 0.2) } } });
+}
+
 const _d = new THREE.Object3D(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _f = new THREE.Vector3(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _m = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0);
 const _fr = new THREE.Frustum(), _s = new THREE.Sphere();
 const SIZE = { rocket: 22, rocket2: 22, ufo: 9, ufo2: 9, satellite: 6, astronaut: 4, asteroids: 14 }; // reach including flame or beam
@@ -113,8 +118,7 @@ export class Traffic {
   // group: the sky's group (it disposes everything in it on the next build) · low: battery saver keeps just the odd visitor
   constructor(group, theme, low) {
     this.max = 1; this.next = 4; this.live = []; this.bag = []; this.t = 0; this.shower = false;
-    const white = new THREE.Color(1, 1, 1);
-    this.mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { uTime: { value: 0 }, uKey: { value: new THREE.Color(theme.key) }, uRim: { value: new THREE.Color(theme.rim).lerp(white, 0.2) } } });
+    this.mat = paintMat(theme);
     this.fire = new THREE.ShaderMaterial({ // rocket flame and saucer beam: soft cone, bright at the top
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
       uniforms: { uTime: this.mat.uniforms.uTime },

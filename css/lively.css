@@ -225,3 +225,15 @@ body.lowfx .modal { background: rgba(3, 1, 10, .7); }
   .title-wrap .mbtn { padding-top: 10px; padding-bottom: 10px; }
 }
 @media (max-height: 690px) { .title-foot { display: none; } .title-wrap { padding-bottom: 14px; } }
+
+/* ---- Christmas look (Settings): snow on the title (snowcap.js) */
+.logo .l1 i, .logo .l2 i { position: relative; display: inline-block; font-style: normal; }
+.logo .cap { position: absolute; pointer-events: none; max-width: none; }
+.logo .santa { position: absolute; width: .62em; right: -.12em; top: -.38em; rotate: 14deg; pointer-events: none; overflow: visible; filter: drop-shadow(0 .03em .05em rgba(5, 1, 20, .6)); letter-spacing: 0; }
+body:not(.xmas) .logo .cap, body:not(.xmas) .logo .santa { display: none; }
+
+/* battery mode: glass panels stop re-blurring the moving 3D scene every frame (costly), everything else looks the same */
+/* and endless shimmer animations (each one repaints its panel every frame) play once, then rest */
+body.saver *, body.saver *::before, body.saver *::after { animation-iteration-count: 1 !important; }
+body.saver .join-status.busy::after, body.saver .code-box.cur::after, body.saver .room-code.wait, body.saver .timer.low, body.saver .timer.sd { animation-iteration-count: infinite !important; }
+body.saver *, body.saver *::before, body.saver *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }

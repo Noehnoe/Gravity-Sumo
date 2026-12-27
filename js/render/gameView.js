@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { ArenaView } from './arenaView.js';
 import { Sky } from './sky.js';
+import { Aurora } from './aurora.js';
 import { FX } from './fx.js';
 import { CameraRig } from './camera.js';
 import { createFighterView } from './fighters/index.js';
@@ -22,7 +23,7 @@ export class GameView {
     this.r = renderer; this.audio = audio;
     this.scene = renderer.scene;
     this.scene.fog = new THREE.FogExp2(0x000000, 0.0);
-    this.sky = new Sky(this.scene);
+    this.sky = new Sky(this.scene); this.aurora = new Aurora(this.scene);
     this.arena = new ArenaView(this.scene);
     this.fx = new FX(this.scene, renderer);
     this.cam = new CameraRig(renderer.camera);
@@ -42,7 +43,7 @@ export class GameView {
     if (this.arenaDef === def) return;
     this.arenaDef = def;
     this.sky.build(def.theme, this.r.q);
-    this.arena.build(def, this.r.q);
+    this.arena.build(def, this.r.q, this.festive);
     this.scene.fog.color.set(def.theme.fog);
     if (this.bootDefer) this.envPending = true; else this.buildEnv();
   }
@@ -64,38 +65,72 @@ export class GameView {
   // straight away and a first click or tap is handled in between (the env map + shader warm-up can take
   // seconds on a cold start).
   bootReady() {
-    setTimeout(() => {
+    setTimeout(async () => {
+      if (this.envPending && this.arenaDef) { // compile the reflection shaders in the background first: doing it on the spot froze the page for 2 s
+        const def = this.arenaDef, env = this.envScene(def);
+        try { await this.compileFor(env.scene); } catch (e) { console.warn('env', e); }
+        if (!this.envCache?.has(def.id)) this.bakeEnv(def, env);
+      }
       if (this.envPending) { this.envPending = false; this.buildEnv(); }
       setTimeout(() => {
         if (this.envPending) { this.envPending = false; this.buildEnv(); }
         this.bootDefer = false;
-        if (this.prewarmPending) { this.prewarmPending = false; this.prewarm(true); }
+        const p = this.prewarmPending ? this.prewarm(true) : null; this.prewarmPending = false;
+        Promise.resolve(p).then(() => this.warmArenas());
       }, 0);
     }, 250);
+  }
+
+  // Prepare a scene's shaders without blocking. They only match later if they are compiled while drawing into a
+  // texture (not to the screen), because the colour output is part of the shader.
+  compileFor(scene, target = null) {
+    const gl = this.r.gl, old = gl.getRenderTarget(); gl.setRenderTarget(this.r.composer.readBuffer);
+    try { return gl.compileAsync(scene, this.r.camera, target); } finally { gl.setRenderTarget(old); }
+  }
+
+  // Then, one at a time in the background: the skies' shaders and reflections of the arenas not shown yet, so
+  // switching arena in the lobby is instant (the first switch used to freeze for up to a second).
+  async warmArenas() {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    for (const def of ARENAS) {
+      await wait(500); if (this.envCache?.has(def.id)) continue;
+      try {
+        const tmp = new THREE.Scene(), sky = new Sky(tmp); sky.build(def.theme, this.r.q); await wait(30);
+        await this.compileFor(tmp, this.scene);
+        sky.dispose(); await wait(60);
+        const env = this.envScene(def); await this.compileFor(env.scene); await wait(30);
+        if (!this.envCache.has(def.id)) this.bakeEnv(def, env); // (someone may have switched to it meanwhile)
+      } catch (e) { console.warn('warm arena', e); }
+    }
   }
 
   buildEnv() {
     // reflection probe from the sky (gives glossy fighters a nebula to reflect)
     this.envCache ||= new Map();
-    const cached = this.envCache.get(this.arenaDef.id);
-    if (cached) { this.scene.environment = cached; this.scene.environmentIntensity = 0.65; return; }
+    const def = this.arenaDef;
+    this.scene.environment = this.envCache.get(def.id) || this.bakeEnv(def, this.envScene(def));
+    this.scene.environmentIntensity = 0.65;
+  }
+  bakeEnv(def, { scene, sky }) {
     // one generator for the whole session: disposing it threw its blur shader away, so every arena
     // change recompiled it (a visible stall in the lobby)
+    this.envCache ||= new Map();
     const pm = (this.pmrem ||= new THREE.PMREMGenerator(this.r.gl));
+    const rt = pm.fromScene(scene, 0.02);
+    this.envCache.set(def.id, rt.texture); // at most one per arena, kept for the session
+    sky.dispose(); scene.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+    return rt.texture;
+  }
+  envScene(def) {
     const envScene = new THREE.Scene();
-    const sky = new Sky(envScene); sky.build(this.arenaDef.theme, { stars: 0.3, env: true });
+    const sky = new Sky(envScene); sky.build(def.theme, { stars: 0.3, env: true });
     sky.update(0, new THREE.PerspectiveCamera());
-    const hemi = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(this.arenaDef.theme.rim).multiplyScalar(0.25), side: THREE.BackSide }));
+    const hemi = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(def.theme.rim).multiplyScalar(0.25), side: THREE.BackSide }));
     envScene.add(hemi);
     // bright softboxes so chrome/clearcoat gets nice highlights
     const box = (c, x, y, z, s) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(6), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); envScene.add(m); };
-    box(this.arenaDef.theme.key, -20, 40, 20, 30); box(this.arenaDef.theme.rim, 30, 10, -30, 25); box(this.arenaDef.theme.fill, 30, 5, 30, 18);
-    const rt = pm.fromScene(envScene, 0.02);
-    this.envCache.set(this.arenaDef.id, rt.texture); // at most one per arena, kept for the session
-    this.scene.environment = rt.texture;
-    this.scene.environmentIntensity = 0.65;
-    sky.dispose();
-    envScene.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+    box(def.theme.key, -20, 40, 20, 30); box(def.theme.rim, 30, 10, -30, 25); box(def.theme.fill, 30, 5, 30, 18);
+    return { scene: envScene, sky };
   }
 
   // lobby = true: only fighters whose slot / fighter / local flag changed are rebuilt.
@@ -282,6 +317,7 @@ export class GameView {
       this.cam.update(dt, [{ x: 0, z: 0, w: 1 }], def?.radius ?? 10, this.camOpts || {});
     }
     this.sky.update(dt, this.r.camera);
+    if (!this.warming) this.aurora.update(dt, this.r.gl, this.r.camera);
     this.fx.update(vdt, this.r.camera, this.r.h);
   }
 
@@ -525,7 +561,7 @@ export class GameView {
       case 'pickup': { fv(e.s)?.onEvent('pickup'); const c = PU_COLORS[e.type]; fx.sparks(e.x, 1, e.z, c, 30, 5, { up: 1.5, grav: -2, life: 0.7 }); fx.flash(e.x, 1, e.z, c, 3.5, 0.3); fx.ring(e.x, e.z, 2, c, { dur: 0.3 }); A?.pickup(e.type, this.pan(e.x)); break; }
       case 'puSpawn': A?.spawn(this.pan(e.x)); break;
       case 'well': A?.well(this.pan(e.x)); break;
-      case 'roundStart': this.clearMatchObjects(); this.cam.mode = 'game'; for (const f of this.fighters.values()) f.onEvent('spawn'); break;
+      case 'roundStart': A?.arrive(); this.clearMatchObjects(); this.cam.mode = 'game'; for (const f of this.fighters.values()) f.onEvent('spawn'); break;
       case 'count': A?.count(e.n); break;
       case 'go': A?.go(); this.cam.kick(0.2); for (const f of this.fighters.values()) f.onEvent('pulse', { c: 0 }); break;
       case 'suddenDeath': A?.suddenDeath(); this.cam.shake(0.3); break;
@@ -708,6 +744,11 @@ export class GameView {
     });
   }
 
+  // Christmas look on/off (Settings): redress the arena on the spot
+  setFestive(on) {
+    if (this.festive === on) return; this.festive = on;
+    if (this.arenaDef) { const id = this.arenaDef.id; this.arenaDef = null; this.setArena(id); }
+  }
   setQuality(q) {
     this.fx.setBudget(q.particles);
     this.fx.setLights(q.fxLights);

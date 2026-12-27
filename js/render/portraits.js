@@ -22,7 +22,8 @@ function openStudio(size) {
   const rim2 = new THREE.DirectionalLight(0xff3fa4, 2); rim2.position.set(-4, 1, -3); scene.add(rim2);
   return { r, scene, canvas, cam: new THREE.PerspectiveCamera(30, 1, 0.1, 50) };
 }
-function renderOne(def) {
+// Shaders are compiled in the background first, so drawing a portrait never holds up the page.
+async function renderOne(def) {
   if (cache[def.id]) return;
   studio ||= openStudio(256);
   if (!studio) { cache[def.id] = ''; return; }
@@ -38,15 +39,18 @@ function renderOne(def) {
   const c = box.getCenter(new THREE.Vector3()), h = box.getSize(new THREE.Vector3());
   const d = Math.max(h.x, h.y, h.z) * 2.1;
   cam.position.set(c.x + d * 0.18, c.y + d * 0.12, c.z + d); cam.lookAt(c.x, c.y - h.y * 0.02, c.z);
+  try { await r.compileAsync(scene, cam); } catch { /* compiled while drawing instead */ }
   r.setClearColor(0x000000, 0); r.clear();
   r.render(scene, cam);
   const snap = document.createElement('canvas'); snap.width = snap.height = canvas.width;
   snap.getContext('2d').drawImage(canvas, 0, 0);
   cache[def.id] = snap;
-  scene.remove(v.root); v.dispose();
+  scene.remove(v.root); v.dispose(); paintPortraits(document);
   if (FIGHTERS.every((f) => cache[f.id] !== undefined)) { r.dispose(); r.forceContextLoss(); studio = null; }
 }
-export const portrait = (id) => { if (cache[id] === undefined) { const def = FIGHTERS.find((f) => f.id === id); if (def) renderOne(def); } return cache[id] || null; };
+// A portrait the UI wants before its turn jumps the queue; its slot is filled the moment it is ready.
+const wanted = []; let running = null;
+export const portrait = (id) => { if (cache[id] === undefined) { if (!wanted.includes(id)) wanted.push(id); renderPortraits(0); } return cache[id] || null; };
 // Markup for a portrait slot; paintPortraits(root) fills it after the HTML is inserted.
 export const portraitSlot = (id) => `<canvas class="por" width="256" height="256" data-por="${id}"></canvas>`;
 export function paintPortraits(root) {
@@ -58,9 +62,13 @@ export function paintPortraits(root) {
   }
 }
 export function renderPortraits(gap = 150) {
-  const next = FIGHTERS.find((f) => cache[f.id] === undefined);
-  if (!next) return cache;
-  renderOne(next);
-  setTimeout(() => renderPortraits(gap), gap);
-  return cache;
+  return (running ||= (async () => {
+    for (;;) {
+      const id = wanted.shift(), next = id ? FIGHTERS.find((f) => f.id === id) : FIGHTERS.find((f) => cache[f.id] === undefined);
+      if (!next) { if (!wanted.length) break; continue; }
+      try { await renderOne(next); } catch (e) { console.warn('portrait', e); cache[next.id] = ''; }
+      if (!wanted.length) await new Promise((r) => setTimeout(r, gap));
+    }
+    running = null;
+  })());
 }

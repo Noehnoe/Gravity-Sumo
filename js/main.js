@@ -52,6 +52,7 @@ if (code) ui.prefillJoin(code);
 if (params.has('practice')) { ui.go('practice'); }
 
 game.on('crash', (e) => ui.toast('Something went wrong: ' + (e?.message || e), '#ff6b8a'));
+if (document.readyState === 'complete') setTimeout(() => ui.warm(), 60); else addEventListener('load', () => setTimeout(() => ui.warm(), 60), { once: true });
 document.getElementById('boot')?.classList.add('gone');
 setTimeout(() => document.getElementById('boot')?.remove(), 700);
 game.start();

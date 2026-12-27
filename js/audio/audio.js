@@ -154,6 +154,17 @@ export class Audio {
     [88, 84, 81, 76, 72, 69, 64, 60].forEach((n, i) => I.harp(n, t + 0.05 + i * 0.05, 0.45, o));       // harp gliss down
     I.timpani(33, t + 0.55, 0.5, o);
   }
+  // you knocked somebody off: bright brass hit; a second and third in the same round go higher
+  koHit(n = 1) {
+    if (!this.ok) return; const t = this.ctx.currentTime + 0.04, o = this.chain(0, 0.35), I = this.I, up = Math.min(3, n - 1) * 2;
+    [62, 69, 74].forEach((k, i) => I.brass(k + up, t + i * 0.05, i === 2 ? 0.3 : 0.1, 0.7, o)); I.cymbal(t + 0.1, 0.35, o, 1);
+    if (n > 1) [86, 90, 93, 98].forEach((k, i) => I.glock(k + up, t + 0.16 + i * 0.05, 0.55, o));
+  }
+  // round intro: the fighters drop in
+  arrive() {
+    if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(0, 0.35), I = this.I;
+    this.noise({ t, a: 0.25, d: 0.3, peak: 0.06, dest: o, type: 'bandpass', f: 1800, f2: 350, q: 1 }); [0, 0.07, 0.13, 0.2].forEach((d, i) => I.tom(t + 0.3 + d, 0.35, o, 170 - i * 22));
+  }
   nova(pan = 0) {
     if (!this.ok) return; const t = this.ctx.currentTime, o = this.chain(pan * 0.6, 0.8), I = this.I;
     I.gong(t, 1, o, 48); I.taiko(t, 1, o, 80); I.cymbal(t, 0.6, o, 2.2);
@@ -297,6 +308,20 @@ export class Audio {
     else if (name === 'error') { I.pizz(45, t, 0.9, o); I.pizz(44, t + 0.12, 0.9, o); }
     else if (name === 'start') { [60, 64, 67, 72, 76, 79].forEach((n, i) => I.harp(n, t + i * 0.035, 0.7, o)); I.glock(84, t + 0.22, 0.6, o); }
     else if (name === 'cooldown') { I.woodblock(t, 0.22, o, 820); I.pizz(43, t + 0.03, 0.42, o); } // soft muted 'not yet'
+    else if (name === 'hover') { if (t - (this.lastHover || 0) < 0.06) return; this.lastHover = t; this.hoverN = ((this.hoverN ?? -1) + 1) % 5; I.celesta([79, 81, 84, 86, 88][this.hoverN], t, 0.16, o); } // climbs a scale from button to button
+    else if (name === 'open') { [67, 74, 79].forEach((n, i) => I.harp(n, t + i * 0.03, 0.4, o)); this.noise({ t, a: 0.05, d: 0.16, peak: 0.035, dest: o, type: 'bandpass', f: 400, f2: 2200, q: 1 }); }
+    else if (name === 'close') { [79, 74, 67].forEach((n, i) => I.harp(n, t + i * 0.03, 0.35, o)); }
+    else if (name === 'on') { I.marimba(76, t, 0.55, o); I.glock(88, t + 0.07, 0.4, o); }
+    else if (name === 'off') { I.marimba(76, t, 0.5, o); I.marimba(69, t + 0.07, 0.5, o); }
+    else if (name === 'ready') { [67, 71, 74].forEach((n) => I.brass(n, t, 0.14, 0.45, o)); I.snare(t, 0.35, o); I.glock(91, t + 0.1, 0.5, o); }
+    else if (name === 'unready') { I.pizz(62, t, 0.7, o); I.pizz(55, t + 0.09, 0.7, o); }
+    else if (name === 'enter') { [72, 76, 79].forEach((n, i) => I.marimba(n, t + i * 0.07, 0.6, o)); I.triangleBell(t + 0.2, 0.25, o); } // someone joined
+    else if (name === 'exit') { [76, 72, 65].forEach((n, i) => I.marimba(n, t + i * 0.08, 0.5, o)); }
+    else if (name === 'copy') { I.woodblock(t, 0.3, o, 1300); I.triangleBell(t + 0.06, 0.4, o); }
+    else if (name === 'arena') { I.taiko(t, 0.4, o, 120); [60, 67, 72].forEach((n, i) => I.pizz(n, t + i * 0.04, 0.5, o)); }
+    else if (name === 'recharged') { I.glock(86, t, 0.28, o); I.glock(93, t + 0.05, 0.24, o); } // your ability is ready again
+    else if (name === 'edge') { I.woodblock(t, 0.3, o, 640); I.woodblock(t + 0.1, 0.24, o, 520); } // you are close to falling
+    else if (name === 'hurry') { I.woodblock(t, 0.4, o, 1500); I.timpani(43, t, 0.3, o); }
     else if (name === 'swoosh') this.noise({ t, a: 0.03, d: 0.2, peak: 0.06, dest: o, type: 'bandpass', f: 500, f2: 2600, q: 1.2 });
   }
 

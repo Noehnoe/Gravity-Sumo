@@ -16,8 +16,8 @@ const store = globalThis.__GS_ARENA__ ? {
   set(k, v) { try { localStorage.setItem(k, v); } catch { memory.set(k, v); } },
 };
 const DEFAULTS = {
-  name: '', fighter: 'orbit', quality: 'auto', autoQuality: null, shake: true,
-  master: 0.8, music: 0.55, sfx: 0.9, rounds: 5, botLevel: 'normal', lastArena: 'moon', seenHelp: false, musicTheme: 'christmas', casualMusic: true, favTrack: 'auto',
+  name: '', fighter: 'orbit', quality: 'auto', autoQuality: null, shake: true, saver: 'auto',
+  master: 0.8, music: 0.55, sfx: 0.9, rounds: 5, botLevel: 'normal', lastArena: 'moon', seenHelp: false, musicTheme: 'christmas', festive: true, casualMusic: true, favTrack: 'auto',
   keys: defaultKeys(), aimStyle: 'toggle',
 };
 export const settings = { ...DEFAULTS };

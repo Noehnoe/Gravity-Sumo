@@ -33,16 +33,42 @@ export class Game {
     this.applySettings();
     this.view.setArena(ARENAS[0].id);
     this.enterMenu();
+    this.watchBattery();
   }
 
   on(ev, fn) { (this.listeners[ev] ||= []).push(fn); }
   emit(ev, ...a) { for (const f of this.listeners[ev] || []) f(...a); }
 
+  // Battery mode: on by hand, or by itself while the device runs on battery (where the browser tells us).
+  // Fewer frames where nobody notices, no blurred glass, and Auto graphics uses Low (measured: Medium draws a third more power).
+  get saver() { return settings.saver === 'on' || (settings.saver !== 'off' && !!this.onBattery); }
+  watchBattery() {
+    navigator.getBattery?.().then((b) => {
+      const f = () => { const was = this.saver; this.onBattery = !b.charging; if (this.saver !== was) this.applySaver(); };
+      f(); b.addEventListener('chargingchange', f);
+    }).catch(() => { /* not available here: the setting still works by hand */ });
+  }
+  applySaver() {
+    document.body.classList.toggle('saver', this.saver);
+    if (settings.quality !== 'auto') return; // a level picked by hand stays
+    if (this.mode === 'match') this.pendingQ = this.autoLevel(); else this.applyQuality(this.autoLevel()); // mid-match it waits for the next countdown
+  }
+  autoLevel() { return this.saver ? 'low' : settings.autoQuality && settings.autoQuality !== 'ultra' ? settings.autoQuality : 'high'; }
+  // frames per second to aim for (0 = as fast as the screen). Menus never need more than 60.
+  frameCap() {
+    const away = !document.hasFocus(), menu = this.mode !== 'match' || this.session?.paused || !!this.view.podium;
+    const cap = this.qualityLock ? this.renderer.q.fpsCap || 0 : 0; // Low picked by hand: 30
+    const want = away ? 30 : this.saver ? (menu ? 30 : 60) : menu ? 60 : 0;
+    return cap && want ? Math.min(cap, want) : cap || want;
+  }
+
   applySettings() {
-    const q = settings.quality === 'auto' ? (settings.autoQuality && settings.autoQuality !== 'ultra' ? settings.autoQuality : 'high') : settings.quality;
+    const q = settings.quality === 'auto' ? this.autoLevel() : settings.quality;
+    document.body.classList.toggle('saver', this.saver);
     this.renderer.setQuality(q);
     document.body.classList.toggle('lowfx', this.renderer.q.name === 'low'); // battery saver: no UI effects (see lively.css)
     this.view.setQuality(this.renderer.q);
+    this.view.setFestive(settings.festive); document.body.classList.toggle('xmas', settings.festive);
     this.view.cam.shakeOn = settings.shake;
     this.audio?.setVolumes(settings.master, settings.music, settings.sfx);
     this.qualityLock = settings.quality !== 'auto';
@@ -322,7 +348,8 @@ export class Game {
 
   // adaptive quality: step down when frames are slow, step up when there is headroom
   autoQuality(dt) {
-    if (this.qualityLock || this.mode === 'menu' && this.t < 3) return;
+    const cap = this.capNow; // below 60 the frame times say nothing about how fast the device is
+    if (this.qualityLock || this.mode === 'menu' && this.t < 3 || (cap && cap < 60)) { this.frameTimes = []; return; }
     const inMatch = this.mode === 'match';
     this.frameTimes.push(dt);
     if (this.frameTimes.length < 120) return;
@@ -335,12 +362,12 @@ export class Game {
     if (avg > (inMatch ? 1 / 40 : 1 / 45) && i > 0) { ni = i - 1; this.steppedDown = true; }
     // mid-fight, a quality switch rebuilds every shader (a visible freeze): queue it for the next countdown instead
     if (ni !== i && inMatch) { this.pendingQ = QUALITY_ORDER[ni]; return; }
-    else if (!inMatch && !this.steppedDown && avg < 1 / 58 && i < QUALITY_ORDER.indexOf('high') && (this.upCredit = (this.upCredit || 0) + 1) >= 4) { ni = i + 1; this.upCredit = 0; }
+    else if (!inMatch && !this.steppedDown && avg < 1 / 58 && i < QUALITY_ORDER.indexOf(this.saver ? 'low' : 'high') && (this.upCredit = (this.upCredit || 0) + 1) >= 4) { ni = i + 1; this.upCredit = 0; }
     if (ni !== i) this.applyQuality(QUALITY_ORDER[ni]);
   }
   applyQuality(name) {
     this.pendingQ = null;
-    settings.autoQuality = name; saveSettings();
+    if (!this.saver) { settings.autoQuality = name; saveSettings(); } // battery mode is temporary: remember the normal level
     this.renderer.setQuality(name); this.view.setQuality(this.renderer.q);
     document.body.classList.toggle('lowfx', name === 'low');
   }
@@ -363,7 +390,7 @@ export class Game {
       requestAnimationFrame(loop); if (document.hidden) return;
       // the 3D scene starts drawing once the page has loaded and its shaders are compiled (menus work meanwhile)
       if (this.view.bootDefer || this.view.warming) { this.last = now; return; }
-      const cap = this.qualityLock ? this.renderer.q.fpsCap : 0; // battery saver (only when Low is picked by hand; Auto needs true frame times)
+      const cap = this.capNow = this.frameCap();
       if (cap && now - (this.lastDraw || 0) < 1000 / cap - 3) return;
       this.lastDraw = now;
       try { this.frame(now); } catch (e) { console.error(e); this.emit('crash', e); }

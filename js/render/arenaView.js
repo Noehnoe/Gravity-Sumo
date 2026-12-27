@@ -4,6 +4,9 @@ import * as THREE from 'three';
 import { GLSL_NOISE, neonMat, softTexture, fixNormals, matTier } from './materials.js';
 import { rng, makeNoise2, lerp, clamp } from '../core/util.js';
 
+import { Christmas } from './christmas.js';
+
+const uSnow = { value: 0 }; // 1 = Christmas look: snow lies on the stone (shared by the platform and the rock)
 const MAX_RIP = 8;
 
 // Relief: slopes are worked out in the rock's own space and applied along its axes in view space (vAx/vAy/vAz).
@@ -19,7 +22,7 @@ function surfaceMaterial(theme, R) {
     uGrid: { value: new THREE.Color(theme.grid) }, uEdge: { value: new THREE.Color(theme.edge) },
     uIce: { value: theme.ice ? 1 : 0 }, uRip: { value: Array.from({ length: MAX_RIP }, () => new THREE.Vector4(0, 0, -99, 0)) },
     uRipCol: { value: Array.from({ length: MAX_RIP }, () => new THREE.Color(1, 1, 1)) },
-    uFlick: { value: 0 }, uCenterWorld: { value: new THREE.Vector2(0, 0) },
+    uSnow, uFlick: { value: 0 }, uCenterWorld: { value: new THREE.Vector2(0, 0) },
   };
   m.userData.U = U;
   m.onBeforeCompile = (sh) => {
@@ -29,7 +32,7 @@ function surfaceMaterial(theme, R) {
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvLoc = position.xz; vH = aH; vWp = (modelMatrix * vec4(transformed, 1.0)).xyz; ${AXES_SET}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uR, uRmax, uTime, uDanger, uSD, uIce, uFlick; uniform vec3 uRock, uRock2, uGrid, uEdge;
+        uniform float uR, uRmax, uTime, uDanger, uSD, uIce, uFlick, uSnow; uniform vec3 uRock, uRock2, uGrid, uEdge;
         uniform vec4 uRip[${MAX_RIP}]; uniform vec3 uRipCol[${MAX_RIP}];
         varying vec2 vLoc; varying vec3 vWp; varying float vH; ${AXES_VARY}
         ${GLSL_NOISE}
@@ -65,6 +68,9 @@ function surfaceMaterial(theme, R) {
         float re = uR - rl, bite = vnoise(vLoc * 2.6 + 5.0) * 0.7 + vnoise(vLoc * 6.0) * 0.3;
         rock = mix(rock, mix(rock, uRock2, 0.6) * (0.9 + 0.6 * chip), ss(0.55, 0.1, re));
         rock *= 1.0 - 0.6 * ss(0.5, 0.0, re + (bite - 0.5) * 1.3);
+        // drifts of snow: soft, rounded patches; the rim itself stays bare so the edge is easy to see
+        float sn = uSnow * ss(0.5, 0.7, vnoise(vLoc * 0.42 + 20.0) * 0.68 + vnoise(vLoc * 1.15 + 9.0) * 0.24 + h1 * 0.08 + 0.12 * ss(4.2, 1.6, re)) * ss(0.35, 1.3, re + (bite - 0.5) * 0.9);
+        rock = mix(rock, mix(vec3(0.42, 0.48, 0.62), uRock2, 0.2) * (0.8 + 0.25 * h1 + 0.1 * n3), sn * 0.9); slope *= 1.0 - 0.8 * sn;
         diffuseColor.rgb = rock;
       `)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -117,7 +123,7 @@ const rockTime = { value: 0 };
 function rockMaterial(th, o = {}, main = false) {
   const m = neonMat({ color: 0xffffff, roughness: 0.93, rim: th.rim, rimStrength: 0.3, rimPower: 3.2, ...o });
   const lite = matTier() === 'lite', base = m.onBeforeCompile, key = m.customProgramCacheKey();
-  const U = { uRock: { value: new THREE.Color(th.rock) }, uRock2: { value: new THREE.Color(th.rock2) }, uVein: { value: new THREE.Color(th.edge).lerp(new THREE.Color(th.grid), 0.45) }, uIce: { value: th.ice ? 1 : 0 }, uTime: rockTime };
+  const U = { uRock: { value: new THREE.Color(th.rock) }, uRock2: { value: new THREE.Color(th.rock2) }, uVein: { value: new THREE.Color(th.edge).lerp(new THREE.Color(th.grid), 0.45) }, uIce: { value: th.ice ? 1 : 0 }, uTime: rockTime, uSnow };
   m.onBeforeCompile = (sh, ren) => {
     base(sh, ren); Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vRp; ${AXES_VARY}`)
@@ -129,7 +135,7 @@ function rockMaterial(th, o = {}, main = false) {
         #endif
         ${AXES_SET}`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        uniform vec3 uRock, uRock2, uVein; uniform float uIce, uTime; varying vec3 vRp; ${AXES_VARY}
+        uniform vec3 uRock, uRock2, uVein; uniform float uIce, uTime, uSnow; varying vec3 vRp; ${AXES_VARY}
         ${GLSL_NOISE}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         float rn1 = vnoise3(vRp * 0.55 + 5.0), rn2 = vnoise3(vRp * vec3(1.9, 2.6, 1.9)), rn3 = ${lite ? '0.5' : 'vnoise3(vRp * 6.5)'};
@@ -149,6 +155,7 @@ function rockMaterial(th, o = {}, main = false) {
         rk *= mix(0.4, 1.0, ss(-0.1, -2.4, vRp.y)); // shadow under the platform's lip: shows where the footing ends` : ''}
         // ice: frosted ledges and deep blue hollows
         rk = mix(rk, vec3(0.5, 0.74, 0.92) * (0.7 + 0.5 * rn3), uIce * 0.6 * ss(0.5, 0.85, rn2 * 0.6 + tone * 0.45) * seam);
+        ${main ? 'rk = mix(rk, vec3(0.52, 0.58, 0.7) * (0.8 + 0.3 * rn2), uSnow * 0.92 * ss(0.5, 2.4, -vRp.y + (rn1 - 0.5) * 1.6) * ss(0.05, 0.4, dot(normalize(vNormal), normalize(vAy)) + (rn2 - 0.5) * 0.3)); // snow on the ledges' : ''}
         diffuseColor.rgb *= rk;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance *= 0.55 + 0.7 * rn2 * seam;
@@ -335,7 +342,8 @@ export class ArenaView {
     this.lights = new THREE.Group(); scene.add(this.lights);
   }
 
-  build(def, quality) {
+  build(def, quality, festive = false) {
+    uSnow.value = festive ? 1 : 0;
     this.iceMats = [];
     this.clear();
     this.def = def; const th = def.theme;
@@ -370,6 +378,8 @@ export class ArenaView {
       this.orbData.push({ a: rr() * Math.PI * 2, d: R * (1.5 + rr() * 1.4) + (def.shape === 'twin' ? def.offset : 0), y: -3 - rr() * 6, s: 0.15 + Math.pow(rr(), 3) * 0.9, sp: (0.02 + rr() * 0.05) * (rr() < 0.5 ? 1 : 1), rx: rr() * 6, ry: rr() * 6 });
     }
     this.root.add(this.orbiters);
+
+    this.xmas = festive ? new Christmas(this.root, this.discs, def, matTier() === 'lite') : null;
 
     // falling edge chunks pool
     const dGeo = new THREE.DodecahedronGeometry(1, 0);
@@ -437,7 +447,7 @@ export class ArenaView {
 
   // view: { r, angle, bridge, bridgeWarn, danger, sd }
   update(dt, v) {
-    this.t += dt; rockTime.value = this.t;
+    this.t += dt; rockTime.value = this.t; this.xmas?.update(dt);
     // Ice Comet behind the menus: a matte frost so the big mirror-like glare doesn't wash out the UI;
     // in a match it eases back to the glossy ice (uniform-only change, no shader rebuild)
     if (this.iceMats?.length) {
