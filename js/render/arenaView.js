@@ -112,10 +112,23 @@ const ISLAND_DEPTH = 1.45;
 // depth of the island's underside below a point at radius rho (matches undersideGeometry's profile)
 const islandY = (R, rho) => -0.02 - Math.pow(Math.max(0, 1 - rho / R), 1 / 2.2) * R * ISLAND_DEPTH;
 
+// the rock's real, bumpy surface: height profile (t: 0 = rim, 1 = tip) and the bumps at a point of it
+const islandRad = (R, t) => {
+  const shelf = 0.05 * Math.exp(-Math.pow((t - 0.12) / 0.05, 2)) - 0.04 * Math.exp(-Math.pow((t - 0.2) / 0.04, 2));
+  return R * ((1 - Math.pow(t, 2.2)) * (1 + 0.05 * Math.sin(t * 11)) + shelf);
+};
+// noise is sampled around a circle, so the bumps meet up where the shape closes (by angle they left a crack)
+function islandBump(n, R, p) {
+  const { x, y, z } = p, rho = Math.hypot(x, z) || 1, ca = x / rho, sa = z / rho, depth = -y / R;
+  const k = 1 + (n(ca * 2.5 + y * 0.28, sa * 2.5 - y * 0.28) * 0.35 + n(ca * 7 + y * 0.9, sa * 7 - y * 0.9) * 0.12) * Math.min(1, depth * 4);
+  return p.set(x * k, y * (1 + n(x * 0.3, z * 0.3) * 0.15 * depth), z * k);
+}
+
 // The floating island under each platform: hanging rock spikes, glowing crystals, a core glow and hovering rubble.
 function buildIsland(g, R, th, seed) {
   const rr = rng(seed * 13 + 3);
   const extras = { bob: [] };
+  const n = makeNoise2(seed + 7), onRock = (a, t) => { const q = islandRad(R, t); return islandBump(n, R, new THREE.Vector3(Math.cos(a) * q, -0.02 - t * R * ISLAND_DEPTH, Math.sin(a) * q)); };
   const rockM = neonMat({ color: th.rock, roughness: 0.92, flat: true, rim: th.rim, rimStrength: 0.5, rimPower: 2.4, emissive: th.rock2, emissiveIntensity: 0.05 });
   // stalactites
   const sGeo = new THREE.ConeGeometry(1, 1, 6, 1); sGeo.rotateX(Math.PI); sGeo.translate(0, -0.5, 0);
@@ -134,9 +147,9 @@ function buildIsland(g, R, th, seed) {
   const nC = 22, crys = new THREE.InstancedMesh(cGeo, cMat, nC);
   const purple = new THREE.Color(0xa64dff), accent = new THREE.Color(th.edge), col = new THREE.Color();
   for (let i = 0; i < nC; i++) {
-    const a = rr() * Math.PI * 2, rho = R * (0.3 + rr() * 0.68), y = islandY(R, rho);
-    const out = new THREE.Vector3(Math.cos(a), -0.9 - rr(), Math.sin(a)).normalize();
-    _d.position.set(Math.cos(a) * rho * 0.97, y + 0.15, Math.sin(a) * rho * 0.97);
+    const a = rr() * Math.PI * 2, at = onRock(a, 0.1 + rr() * 0.75);
+    const out = new THREE.Vector3(Math.cos(a), -0.25 - rr() * 0.7, Math.sin(a)).normalize();
+    _d.position.copy(at).addScaledVector(out, 0.12);
     _d.quaternion.setFromUnitVectors(_up, out); _d.scale.setScalar((0.35 + rr() * 0.75) * (R / 10) * 1.4); _d.updateMatrix();
     crys.setMatrixAt(i, _d.matrix);
     crys.setColorAt(i, col.copy(rr() < 0.6 ? purple : accent).multiplyScalar(1.4 + rr()));
@@ -155,7 +168,7 @@ function buildIsland(g, R, th, seed) {
   g.add(bob); extras.bobMesh = bob;
   return extras;
 }
-const _up = new THREE.Vector3(0, 1, 0);
+const _up = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3();
 
 function undersideGeometry(R, seed) {
   // lumpy inverted dome: a planetoid chunk hanging under the arena
@@ -163,20 +176,23 @@ function undersideGeometry(R, seed) {
   const N = 30;
   for (let i = 0; i <= N; i++) {
     const t = i / N;
-    const shelf = 0.05 * Math.exp(-Math.pow((t - 0.12) / 0.05, 2)) - 0.04 * Math.exp(-Math.pow((t - 0.2) / 0.04, 2));
-    const rad = R * ((1 - Math.pow(t, 2.2)) * (1 + 0.05 * Math.sin(t * 11)) + shelf);
+    const rad = islandRad(R, t);
     pts.push(new THREE.Vector2(Math.max(0.001, rad), -0.02 - t * R * ISLAND_DEPTH));
   }
-  const g = new THREE.LatheGeometry(pts, 96);
+  pts.reverse(); // tip → rim: LatheGeometry then winds its faces outward (rim → tip showed the inside of the far wall)
+  const SEG = 96, g = new THREE.LatheGeometry(pts, SEG);
   const n = makeNoise2(seed + 7);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const a = Math.atan2(z, x), depth = -y / R;
-    const k = 1 + (n(a * 2.5, y * 0.4) * 0.35 + n(a * 7, y * 1.3) * 0.12) * Math.min(1, depth * 4);
-    p.setX(i, x * k); p.setZ(i, z * k); p.setY(i, y * (1 + n(x * 0.3, z * 0.3) * 0.15 * depth));
+    islandBump(n, R, _v.fromBufferAttribute(p, i)); p.setXYZ(i, _v.x, _v.y, _v.z);
   }
   g.computeVertexNormals();
+  // the first and last columns are the same edge: share their normals so no shading line shows
+  const nm = g.attributes.normal, row = pts.length;
+  for (let j = 0; j < row; j++) {
+    const b = SEG * row + j; _v.set(nm.getX(j) + nm.getX(b), nm.getY(j) + nm.getY(b), nm.getZ(j) + nm.getZ(b)).normalize();
+    nm.setXYZ(j, _v.x, _v.y, _v.z); nm.setXYZ(b, _v.x, _v.y, _v.z);
+  }
   return fixNormals(g, 0, -1, 0);
 }
 
