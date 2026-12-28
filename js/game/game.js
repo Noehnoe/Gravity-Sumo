@@ -332,6 +332,11 @@ export class Game {
         const r = def.shape === 'twin' ? 1.8 : def.radius * (this.mode === 'menu' ? 0.66 : 0.32); // title: wide enough to show beside the menu
         x = cx + Math.cos(a) * r; z = Math.sin(a) * r;
         face = Math.atan2(-z, cx - x) + Math.sin(this.menuT * 0.7 + i) * 0.4;
+        if (this.mode === 'menu') { // on the title they stroll around their side of the planet
+          const at = (t) => { const b = a + Math.sin(t * 0.37 + i * 1.9) * 0.42, q = r * (1 + 0.17 * Math.sin(t * 0.61 + i * 2.3)); return [cx + Math.cos(b) * q, Math.sin(b) * q]; };
+          const p = at(this.menuT), n = at(this.menuT + 0.05), vx = (n[0] - p[0]) / 0.05, vz = (n[1] - p[1]) / 0.05;
+          return idlePlayer(slot, p[0], 0, p[1], { vx, vz, face: Math.atan2(vz, vx), hideRing: true });
+        }
       }
       const cel = this.mode === 'menu' ? Math.sin(this.menuT * 0.5 + i * 1.7) > 0.93 : (lobby && this.selPop > 0 && slot === local);
       return idlePlayer(slot, x, 0, z, { face, hideRing: !lobby, celebrate: cel });

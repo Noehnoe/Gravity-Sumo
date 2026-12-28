@@ -1,6 +1,8 @@
 // Visual arena: displaced planetoid surface with energy hex-grid, burning shrink edge,
 // rocky underside, impact ripples, twin-moon light bridge, orbiting debris.
 import * as THREE from 'three';
+import { ArenaLife } from './icelife.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLSL_NOISE, neonMat, softTexture, fixNormals, matTier } from './materials.js';
 import { rng, makeNoise2, lerp, clamp } from '../core/util.js';
 
@@ -109,7 +111,11 @@ function surfaceMaterial(theme, R) {
         float glint = ss(0.42, 0.7, vnoise(vLoc * 1.1 + uTime * 0.12));
         em += uEdge * (ss(0.07, 0.0, e) * (0.12 + 0.4 * glint) + burn * hot * 1.5);
         em += mix(uEdge, vec3(1.0, 0.12, 0.08), 0.75) * ss(2.6, 0.0, e) * uDanger * (0.18 + 0.18 * sin(uTime * (6.0 + uSD * 8.0)));
-        if (uIce > 0.5) { float gl = pow(max(hash12(floor(vLoc * 22.0)), 0.0), 520.0) * (0.5 + 0.5 * sin(uTime * 4.0 + n3 * 20.0)); em += vec3(0.8, 0.95, 1.0) * gl * 1.6; }
+        if (uIce > 0.5) { float gl = pow(max(hash12(floor(vLoc * 22.0)), 0.0), 520.0) * (0.5 + 0.5 * sin(uTime * 4.0 + n3 * 20.0)); em += vec3(0.8, 0.95, 1.0) * gl * 1.6;
+          // light living deep under the ice: broad, blurry currents that brighten and fade as a slow wave passes (soft on purpose, no hard lines)
+          vec2 dq = vLoc * 0.3 + (vec2(n1, vnoise(vLoc * 0.35 + 31.0)) - 0.5) * 1.6;
+          float deep = 1.0 - abs(vnoise(dq + vec2(uTime * 0.015, 4.0)) * 2.0 - 1.0), wave = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(rl * 0.55 - uTime * 0.7 + n1 * 5.0), 2.0);
+          em += mix(uGrid, vec3(0.35, 0.25, 1.0), n1 * 0.6) * (pow(max(deep, 0.0), 5.0) * 0.34 + deep * deep * 0.05) * wave * (1.0 - 0.85 * sn) * ss(0.2, 1.6, e); }
         totalEmissiveRadiance += em;
       `);
   };
@@ -294,6 +300,22 @@ function buildPebbles(g, R, th, seed) {
   m.castShadow = m.receiveShadow = true; g.add(m);
   return { m, d: list.map((q) => q.d) };
 }
+// Ice Comet: little clusters of clear ice crystals standing on the platform (ankle-high, only decoration)
+function buildCrystals(g, R, th, seed) {
+  const rr = rng(seed * 17 + 9), lite = matTier() === 'lite', nC = lite ? 8 : 20, list = [];
+  for (let i = 0; i < nC; i++) {
+    const a = rr() * 6.283, d = R * (0.4 + 0.52 * Math.sqrt(rr())), k = 0.7 + rr() * 0.6;
+    for (let j = 0; j < 4; j++) { const b = rr() * 6.283, o = j ? 0.1 + rr() * 0.12 : 0; list.push({ x: Math.cos(a) * d + Math.cos(b) * o, z: Math.sin(a) * d + Math.sin(b) * o, h: (j ? 0.12 + rr() * 0.1 : 0.27) * k, w: (j ? 0.04 : 0.065) * k, tx: Math.sin(b) * (j ? 0.45 : 0.1), tz: -Math.cos(b) * (j ? 0.45 : 0.1) }); }
+  }
+  for (const q of list) q.d = Math.hypot(q.x, q.z) + 0.1;
+  list.sort((a, b) => a.d - b.d);
+  const geo = new THREE.CylinderGeometry(0, 1, 0.45, 6, 1).translate(0, 0.775, 0), body = new THREE.CylinderGeometry(1, 0.8, 0.6, 6, 1).translate(0, 0.25, 0);
+  const m = new THREE.InstancedMesh(joinGeo(geo, body), neonMat({ color: 0x9fdcff, roughness: 0.25, flat: true, emissive: th.grid, emissiveIntensity: 0.4, rim: 0xffffff, rimStrength: 0.7 }), list.length);
+  list.forEach((q, i) => { _d.position.set(q.x, -0.02, q.z); _d.rotation.set(q.tx, rr() * 6, q.tz); _d.scale.set(q.w, q.h, q.w); _d.updateMatrix(); m.setMatrixAt(i, _d.matrix); });
+  m.receiveShadow = true; g.add(m);
+  return { m, d: list.map((q) => q.d) };
+}
+const joinGeo = (a, b) => mergeGeometries([a.toNonIndexed(), b.toNonIndexed()]);
 const _up = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3();
 
 function undersideGeometry(R, seed) {
@@ -355,14 +377,14 @@ export class ArenaView {
       if (th.ice) this.iceMats.push(mat);
       const top = new THREE.Mesh(buildSurfaceGeometry(R, 11 + i * 31), mat);
       top.receiveShadow = true; g.add(top);
-      const pebbles = buildPebbles(g, R, th, 5 + i);
+      const pebbles = buildPebbles(g, R, th, 5 + i), crystals = th.ice ? buildCrystals(g, R, th, 5 + i) : null;
       const isl = new THREE.Group(); g.add(isl);
       const under = new THREE.Mesh(undersideGeometry(R, 5 + i), rockMaterial(th, { emissive: th.rock2, emissiveIntensity: 0.05 }, true));
       under.receiveShadow = false; isl.add(under);
       const island = buildIsland(isl, R, th, 5 + i);
       const curtain = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1.6, 160, 1, true), edgeCurtainMaterial(th.edge));
       curtain.position.y = -0.78; g.add(curtain);
-      this.discs.push({ g, top, mat, under, isl, island, pebbles, curtain, cx });
+      this.discs.push({ g, top, mat, under, isl, island, pebbles, crystals, curtain, cx });
     });
 
     if (def.shape === 'twin') this.buildBridge(def);
@@ -380,6 +402,7 @@ export class ArenaView {
     this.root.add(this.orbiters);
 
     this.xmas = festive ? new Christmas(this.root, this.discs, def, matTier() === 'lite') : null;
+    this.life = new ArenaLife(this.root, def, festive, matTier() === 'lite');
 
     // falling edge chunks pool
     const dGeo = new THREE.DodecahedronGeometry(1, 0);
@@ -463,7 +486,7 @@ export class ArenaView {
       U.uFlick.value = Math.max(0, U.uFlick.value - dt * 2);
       const k = r / R;
       d.isl.scale.set(k, 0.55 + 0.45 * k, k);
-      const P = d.pebbles; let c = P.d.length; while (c && P.d[c - 1] > r - 0.15) c--; P.m.count = c; // the rest fell with the rim
+      for (const P of [d.pebbles, d.crystals]) if (P) { let c = P.d.length; while (c && P.d[c - 1] > r - 0.15) c--; P.m.count = c; } // the rest fell with the rim
       const I = d.island;
       I.glow.material.opacity = 0.75 + 0.25 * Math.sin(this.t * 1.3 + d.cx);
       for (let j = 0; j < I.bob.length; j++) {
@@ -484,6 +507,7 @@ export class ArenaView {
       for (const d of this.discs) d.mat.userData.U.uFlick.value = Math.min(1, d.mat.userData.U.uFlick.value + dt * 4);
     }
     this.lastR = r;
+    this.life?.update(dt, r, this, this.fx);
     this.updateDebris(dt);
     // bridge
     if (this.bridge) {
@@ -519,10 +543,11 @@ export class ArenaView {
     });
   }
 
-  spawnDebris(cx, r) {
-    if (this.debris.length >= 80) return;
+  spawnDebris(cx, r, k = 1) {
+    if (this.debris.length >= 80) return null;
     const a = Math.random() * Math.PI * 2;
-    this.debris.push({ x: cx + Math.cos(a) * r, z: Math.sin(a) * r, y: -0.1, vx: Math.cos(a) * 1.5, vz: Math.sin(a) * 1.5, vy: 1 + Math.random() * 1.5, s: 0.12 + Math.random() * 0.25, rx: Math.random() * 6, rv: (Math.random() - 0.5) * 8, t: 0 });
+    const q = { x: cx + Math.cos(a) * r, z: Math.sin(a) * r, y: -0.1, vx: Math.cos(a) * 1.5, vz: Math.sin(a) * 1.5, vy: (1 + Math.random() * 1.5) * k, s: (0.12 + Math.random() * 0.25) * k, rx: Math.random() * 6, rv: (Math.random() - 0.5) * 8, t: 0 };
+    this.debris.push(q); return q;
   }
   updateDebris(dt) {
     let n = 0;

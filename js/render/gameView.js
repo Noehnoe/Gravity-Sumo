@@ -1,5 +1,6 @@
 // Orchestrates everything visible in a match: arena, fighters, pickups, asteroids,
 // black holes, and turns sim events into VFX + camera + audio cues.
+import { aura } from './icelife.js';
 import * as THREE from 'three';
 import { ArenaView } from './arenaView.js';
 import { Sky } from './sky.js';
@@ -273,7 +274,7 @@ export class GameView {
   // ------------------------------------------------------------------ per-frame
   update(dt, view) {
     this.t += dt;
-    this.arena.menuLook = this.cam.mode === 'menu' || this.cam.mode === 'select';
+    this.arena.fx = this.fx; this.arena.sound = this.worldSound ||= (n, x, v) => this.audio?.world(n, this.pan(x), v * (this.arena.menuLook ? 0.45 : 1)); this.arena.menuLook = this.cam.mode === 'menu' || this.cam.mode === 'select';
     const def = this.arenaDef;
     // hitstop: briefly slows visual-only animation for punch
     this.hitstop = Math.max(0, this.hitstop - dt);
@@ -292,7 +293,8 @@ export class GameView {
         p.celebrate = (view.phase === 'roundEnd' || view.phase === 'matchEnd') && view.roundWinner === p.slot && p.state === 'alive';
         p.sad = view.phase === 'matchEnd' && view.matchWinner !== p.slot;
         if (this.podium && view.phase === 'matchEnd') { this.podiumPose(p, view); f.update(vdt, p, { fx: this.fx, t: this.t }); continue; }
-        f.update(vdt, p, { fx: this.fx, t: this.t });
+        f.update(vdt, p, { fx: this.fx, t: this.t }); aura(this.fx, f.def.id, p, vdt);
+        if (this.audio && view.phase === 'play') this.moveSounds(p, f, vdt);
         if (p.state === 'alive' && ((p.abilT || 0) > 0 || (p.guardT || 0) > 0)) this.abilityFx(p, f, vdt);
         if (p.state === 'alive' && ((p.frostT || 0) > 0 || (p.slowT || 0) > 0)) this.statusFx(p, vdt);
         if (p.slot === this.localSlot && this.audio) { const lv = p.charging && p.state === 'alive' ? p.charge || 0.01 : 0; if (lv || this.chargeSnd) this.audio.chargeLevel(lv); this.chargeSnd = lv > 0; }
@@ -319,6 +321,19 @@ export class GameView {
     this.sky.update(dt, this.r.camera);
     if (!this.warming) this.aurora.update(dt, this.r.gl, this.r.camera);
     this.fx.update(vdt, this.r.camera, this.r.h);
+  }
+
+  // sounds that belong to moving around, worked out from what the fighters do (works the same online)
+  moveSounds(p, f, dt) {
+    const A = this.audio, me = p.slot === this.localSlot, v = me ? 1 : 0.4, m = f.snd ||= { d: 0, vx: 0, vz: 0, c: 0, edge: 9 };
+    const sp = Math.hypot(p.vx, p.vz), ground = p.state === 'alive' && (p.y || 0) < 0.05, pan = this.pan(p.x);
+    if (ground && sp > 1.2 && !(p.dashT > 0)) { m.d += Math.min(sp, 8) * dt; if (m.d > 1.55) { m.d = 0; A.world('step', pan, v * Math.min(1, 0.4 + sp / 9)); } }
+    if (ground && sp > 2.5 && Math.hypot(m.vx, m.vz) > 4 && (p.vx * m.vx + p.vz * m.vz) < 0) A.world('skid', pan, v);
+    const k = 1 - Math.exp(-dt * 7); m.vx += (p.vx - m.vx) * k; m.vz += (p.vz - m.vz) * k;
+    if (me) {
+      if (p.charging && p.charge >= 0.995 && m.c < 0.995) A.world('full', pan); m.c = p.charging ? p.charge : 0;
+      if (p.state !== 'alive') m.edge = 9; else if (p.edge < 0.55) m.edge = 0; else if (m.edge === 0 && p.edge > 3) { m.edge = 9; A.world('phew', pan); }
+    }
   }
 
   // continuous effects while an ability is running
@@ -701,7 +716,7 @@ export class GameView {
       const L = 30; v.lane.scale.set(a.r * 2.2, L, 1);
       v.lane.position.set(a.x + dx * L / 2, 0.08, a.z + dz * L / 2);
       v.lane.rotation.set(-Math.PI / 2, 0, Math.atan2(-dx, -dz));
-      const inside = Math.hypot(a.x, a.z) < this.arenaDef.radius;
+      const inside = Math.hypot(a.x, a.z) < this.arenaDef.radius; if (inside && !v.heard) { v.heard = true; this.audio?.world('flyby', this.pan(a.x)); }
       v.lane.material.uniforms.uT.value += dt; v.lane.material.uniforms.uA.value = damp(v.lane.material.uniforms.uA.value, inside ? 0 : 1, 4, dt);
       // fiery trail
       if (Math.random() < 0.8) this.fx.p(a.x - dx * a.r, a.r * 0.7 + (Math.random() - 0.5) * a.r, a.z - dz * a.r, -dx * 2, 0.5, -dz * 2, 0xff6a2a, a.r * 0.9, 0.6, { bright: 1.6, sizeEnd: 0.1, drag: 1 });

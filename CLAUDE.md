@@ -11,4 +11,4 @@
   - a real match
   - online play over the LOCAL SIMULATION in `tools/iu-sim.js`
   Commit `arena/` together with the source change. The test fails when `arena/` is stale.
-- IU Arena guide: https://iuarena.org/students/studio/guide/v1/en.md (checked: v1 07574a7968c2b636).
+- IU Arena guide: https://iuarena.org/students/studio/guide/v1/en.md (checked: v1 ecd73cf1c009748b; its new demo/recording mode, `IUArenaDemo` + `IU-VIDEO.md`, is not built yet).

@@ -154,6 +154,20 @@ export class Audio {
     [88, 84, 81, 76, 72, 69, 64, 60].forEach((n, i) => I.harp(n, t + 0.05 + i * 0.05, 0.45, o));       // harp gliss down
     I.timpani(33, t + 0.55, 0.5, o);
   }
+  // ---- movement and world sounds: quiet and dry, so they sit under the fight instead of on top of it
+  world(name, pan = 0, v = 1) {
+    if (!this.ok || v < 0.02) return; v *= { step: 2.2, skid: 2.6, crack: 1.3, slide: 2, gust: 2.2, flyby: 1.3 }[name] || 1; const t = this.ctx.currentTime, W = this.worldT ||= {}, gap = { step: 0.05, skid: 0.25, crack: 0.3, slide: 0.3, gust: 3, flyby: 0.5, full: 0.3, phew: 1 }[name];
+    if (t - (W[name] ?? -9) < gap) return; W[name] = t;
+    const o = this.chain(pan, name === 'step' ? 0.05 : 0.3), I = this.I, r = Math.random;
+    if (name === 'step') { this.noise({ t, a: 0.004, d: 0.05, peak: 0.07 * v, dest: o, f: 1500 + r() * 900, q: 0.9 }); this.noise({ t: t + 0.03, a: 0.004, d: 0.04, peak: 0.04 * v, dest: o, f: 2600 + r() * 1200, q: 1.2 }); this.tone({ f: 120, f2: 70, t, d: 0.05, peak: 0.05 * v, dest: o }); } // crunch in two parts
+    else if (name === 'skid') this.noise({ t, a: 0.02, d: 0.24, peak: 0.09 * v, dest: o, f: 3400, f2: 1300, q: 2.2 });
+    else if (name === 'crack') { for (let i = 0; i < 4; i++) this.noise({ t: t + i * (0.03 + r() * 0.05), d: 0.03, peak: 0.16 * v * (1 - i * 0.18), dest: o, type: 'highpass', f: 2200 + r() * 1800 }); I.glock(96 + Math.floor(r() * 5), t + 0.16, 0.12 * v, o); this.tone({ f: 180, f2: 60, t, d: 0.18, peak: 0.12 * v, dest: o }); }
+    else if (name === 'slide') { this.noise({ t, a: 0.14, d: 0.3, peak: 0.09 * v, dest: o, type: 'lowpass', f: 1400, f2: 500 }); this.noise({ t: t + 0.42, a: 0.01, d: 0.16, peak: 0.16 * v, dest: o, type: 'lowpass', f: 500, f2: 120 }); } // ssshh... flump
+    else if (name === 'gust') { this.noise({ t, a: 1.3, d: 1.8, peak: 0.05 * v, dest: o, f: 380, f2: 760, q: 1.6 }); this.noise({ t: t + 0.4, a: 1.1, d: 1.4, peak: 0.022 * v, dest: o, f: 900, f2: 1500, q: 5 }); }
+    else if (name === 'flyby') { this.noise({ t, a: 0.35, d: 0.6, peak: 0.16 * v, dest: o, type: 'lowpass', f: 900, f2: 160 }); this.tone({ type: 'triangle', f: 95, f2: 48, t, a: 0.3, d: 0.6, peak: 0.12 * v, dest: o }); }
+    else if (name === 'full') { I.triangleBell(t, 0.3 * v, o); I.glock(91, t + 0.03, 0.3 * v, o); } // your charge is at its maximum
+    else if (name === 'phew') { [67, 72, 76].forEach((n, i) => I.pizz(n, t + i * 0.06, 0.5 * v, o)); I.glock(88, t + 0.2, 0.3 * v, o); } // pulled back from the very edge
+  }
   // you knocked somebody off: bright brass hit; a second and third in the same round go higher
   koHit(n = 1) {
     if (!this.ok) return; const t = this.ctx.currentTime + 0.04, o = this.chain(0, 0.35), I = this.I, up = Math.min(3, n - 1) * 2;
@@ -322,6 +336,7 @@ export class Audio {
     else if (name === 'recharged') { I.glock(86, t, 0.28, o); I.glock(93, t + 0.05, 0.24, o); } // your ability is ready again
     else if (name === 'edge') { I.woodblock(t, 0.3, o, 640); I.woodblock(t + 0.1, 0.24, o, 520); } // you are close to falling
     else if (name === 'hurry') { I.woodblock(t, 0.4, o, 1500); I.timpani(43, t, 0.3, o); }
+    else if (name === 'key') { I.woodblock(t, 0.2, o, 1100 + Math.random() * 250); I.pizz(74, t, 0.18, o); } // typing a room code
     else if (name === 'swoosh') this.noise({ t, a: 0.03, d: 0.2, peak: 0.06, dest: o, type: 'bandpass', f: 500, f2: 2600, q: 1.2 });
   }
 

@@ -44,18 +44,22 @@ export class CameraRig {
       tx = this.cine.x; ty = this.cine.y ?? 0.6; tz = this.cine.z;
       dist = this.cine.dist ?? 9; elev = this.cine.elev ?? 0.42; yaw = this.orbit;
     } else if (this.mode === 'menu') {
-      if (this.prevMode === 'select') this.orbit = this.yawS ?? 0; // leaving the lobby: orbit on from here, no jump
-      this.orbit += dt * 0.06;
-      tx = 0; ty = 0; tz = 0; dist = (opts.menuDist ?? 30) * fit; elev = 0.55 + py * 0.02; yaw = this.orbit + px * 0.035;
+      // no circling by itself: only the mouse moves the view. Coming from elsewhere it swings back to the front without a jump
+      if (this.prevMode === 'select') this.orbit = wrapAngle((this.yawS ?? 0) - px * 0.32);
+      this.orbit *= Math.exp(-dt * 1.6);
+      tx = 0; ty = 0; tz = 0; dist = (opts.menuDist ?? 30) * fit; elev = 0.55 + py * 0.14; yaw = this.orbit + px * 0.32;
       // look toward the spot under the mouse (across the screen plane) and dolly in on it
-      tx += Math.cos(yaw) * px * 1.1; tz -= Math.sin(yaw) * px * 1.1; ty -= py * 0.5;
-      dist *= 1 - 0.03 * Math.min(1, Math.hypot(px, py));
+      tx += Math.cos(yaw) * px * 2.4; tz -= Math.sin(yaw) * px * 2.4; ty -= py * 1.2;
+      dist *= 1 - 0.07 * Math.min(1, Math.hypot(px, py));
     } else if (this.mode === 'select') {
       // fighter framed left of centre on landscape (UI panel on the right), upper half on portrait
       const port = opts.portrait;
       tx = (opts.selX ?? 0) + (port ? 0 : 2.3) + px * 0.45; ty = (port ? -0.9 : 0.15) - py * 0.3; tz = opts.selZ ?? 0; dist = port ? 10.5 : 8.2; elev = 0.16 + py * 0.05; yaw = px * 0.1;
     }
     this.prevMode = this.mode;
+    // literal zoom on the mouse: the picture is magnified around the exact spot under the pointer
+    // (that spot stays put while everything else spreads out from it)
+    const want = this.mode === 'menu' && (pt.x || pt.y) ? 1.38 : 1; this.zoom = damp(this.zoom ?? 1, want, 2.4, dt);
     const rate = this.mode === 'game' ? 3.2 : this.mode === 'select' ? 3.4 : 2.2;
     this.target.x = damp(this.target.x, tx, rate, dt); this.target.y = damp(this.target.y, ty, rate, dt); this.target.z = damp(this.target.z, tz, rate, dt);
     this.dist = damp(this.dist, dist, this.mode === 'game' ? 1.8 : 2.4, dt);
@@ -80,5 +84,8 @@ export class CameraRig {
     this.lookAt.copy(this.target);
     this.cam.lookAt(this.lookAt);
     this.cam.rotateZ(n(3.1) * sh * 0.05);
+    const Z = this.zoom ?? 1;
+    if (Z > 1.002) { const k = 1 - 1 / Z, A = this.cam.aspect; this.cam.setViewOffset(A, 1, clamp((px + 1) / 2, 0, 1) * A * k, clamp((py + 1) / 2, 0, 1) * k, A / Z, 1 / Z); }
+    else if (this.cam.view?.enabled) this.cam.clearViewOffset();
   }
 }

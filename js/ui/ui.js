@@ -198,7 +198,7 @@ export class UI {
     const j = $(this.root, '[data-scr="join"]');
     const inp = $(j, '.code-input'), boxes = j.querySelectorAll('.code-box');
     const paint = () => { const v = normalizeCode(inp.value); inp.value = v; boxes.forEach((b, i) => { b.textContent = v[i] || ''; b.classList.toggle('filled', !!v[i]); b.classList.toggle('cur', i === v.length); }); $(j, '.btn-join').disabled = v.length !== CODE_LEN; };
-    inp.addEventListener('input', () => { paint(); this.sfx('tick'); if (inp.value.length === CODE_LEN) setTimeout(() => this.doJoin(), 150); });
+    inp.addEventListener('input', () => { paint(); this.sfx('key'); if (inp.value.length === CODE_LEN) setTimeout(() => this.doJoin(), 150); });
     inp.addEventListener('paste', (e) => {
       const txt = e.clipboardData?.getData('text');
       if (txt == null) return;

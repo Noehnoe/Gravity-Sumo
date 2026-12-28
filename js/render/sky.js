@@ -11,7 +11,7 @@ varying vec3 vDir;
 ${GLSL_NOISE}
 void main(){
   vec3 d = normalize(vDir);
-  vec3 p = d * 2.2 + vec3(0.0, 0.0, uTime * 0.004);
+  vec3 p = d * 2.2 + vec3(uTime * 0.007, 0.0, uTime * 0.012); // the clouds drift slowly
   float n1 = fbm3(p * 1.3);
   float n2 = fbm3(p * 2.7 + n1 * 1.8 + 4.0);
   float n3 = fbm3(p * 5.5 - n2 * 1.2);

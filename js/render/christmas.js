@@ -68,7 +68,7 @@ function islet(rad, r, theme) {
 export class Christmas {
   // parent: arena root (does not turn or shrink) · discs: the platforms · lite: Low graphics
   constructor(parent, discs, def, lite) {
-    this.t = 0; const th = def.theme, r = rng(1224), mat = this.mat = paintMat(th); this.islets = [];
+    this.t = 0; const th = def.theme, r = rng(1224), mat = this.mat = paintMat(th); this.islets = []; this.trees = [];
     const W = def.radius + (def.shape === 'twin' ? def.offset : 0), D = def.radius;
     const gifts = () => { const c = [[0xe02a40, 0xffd23f], [0x2457d6, 0xffffff], [0x1f9a55, 0xff3b4e], [0x8a3cff, 0xffd23f]][(r() * 4) | 0], w = 0.45 + r() * 0.35; return gift(w, w * (0.7 + r() * 0.5), c[0], c[1]); };
     // angle (0 = right, 90 = towards the camera), distance beyond the rim, height, size, what stands on it
@@ -83,6 +83,7 @@ export class Christmas {
     for (const [deg, out, y, rad, fill] of lite ? plan.slice(0, 4) : plan) {
       const o = islet(rad, r, th); fill(o); const m = new THREE.Mesh(merge(o.map(([g, c, l]) => [g, c, l])), mat), a = deg * Math.PI / 180;
       m.position.set(Math.cos(a) * (W + out), y, Math.sin(a) * (D + out)); parent.add(m); this.islets.push({ m, y, ph: r() * 6 });
+      const T = { 200: [-0.5, 1.25, -0.5], 335: [0.5, 1.2, -0.5], 18: [0, 1, -0.2], 238: [0, 1.1, 0], 302: [-0.3, 0.95, 0] }[deg]; if (T) this.trees.push({ m, x: T[0], y: 0.25 + 1.9 * T[1], z: T[2] }); // where snow can slide off (see icelife.js)
     }
     // fairy lights slung around the rim; they hang on the island, so they shrink with it
     for (const d of discs) {
