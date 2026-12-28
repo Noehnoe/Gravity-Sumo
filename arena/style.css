@@ -544,8 +544,9 @@ body.aiming[data-screen="hud"] canvas { cursor: crosshair; }
 .rp-info { flex: 1; min-width: 0; text-align: left; } .rp-title { font-family: var(--title); font-size: 16px; letter-spacing: .04em; }
 .rp-who { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 0 8px; font-size: 13px; font-weight: 700; } .rp-who span { display: inline-flex; align-items: center; gap: 5px; } .rp-who i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); } .rp-who small { opacity: .6; font-weight: 600; }
 .rp-time { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .14); overflow: hidden; } .rp-time i { display: block; height: 100%; background: linear-gradient(90deg, #ff3fa4, #33f0ff); transform: scaleX(0); transform-origin: left; }
-.save-rep { position: fixed; z-index: 25; left: 50%; top: 58%; translate: -50% 0; display: inline-flex; align-items: center; gap: 9px; visibility: hidden; opacity: 0; transition: opacity .25s, visibility .25s; }
+.save-rep { white-space: nowrap; position: fixed; z-index: 25; left: 50%; bottom: max(34px, calc(env(safe-area-inset-bottom) + 18px)); translate: -50% 0; display: inline-flex; align-items: center; gap: 9px; visibility: hidden; opacity: 0; transition: opacity .25s, visibility .25s; }
 .save-rep.on { visibility: visible; opacity: 1; } .save-rep svg, .res-btns .btn svg { width: 19px; height: 19px; vertical-align: -4px; }
+@media (pointer: coarse) and (orientation: portrait) { .save-rep { bottom: 290px; } } /* above the touch buttons */
 @media (max-width: 560px) { .clip { gap: 8px; padding: 8px; } .clip .gr-txt b { white-space: normal; font-size: 13px; } .rp-rank { width: 20px; } .clip .rp-del { width: 34px; height: 34px; } .rp-bar { flex-wrap: wrap; } .rp-info { flex-basis: 100%; } .rp-bar .btn { flex: 1; } }
 
 /* ================================================================ lively layer
