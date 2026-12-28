@@ -269,6 +269,39 @@ await step('SIMULATED IU room: host + guest, input reaches host, disconnect', as
     return `code ${code.length} digits, names ${names}, guest moved ${(x1 - x0).toFixed(1)}, bot took over after leave`;
   } finally { await ctx.close(); }
 });
+await step('SIMULATED IU replays: save after a round, clip and vote reach the other player, most votes on top, playback', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  try {
+    const mk = async (player) => {
+      const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+      await p.addInitScript((pl) => { globalThis.__IUSIM = { player: pl }; }, player); await p.addInitScript(sim);
+      await p.goto(arena.url + '/index.html'); await p.waitForFunction(() => window.__gs?.ui); p.errs = errs; return p;
+    };
+    const host = await mk('gina'), guest = await mk('hugo');
+    await host.click('[data-act="host"]'); await host.waitForFunction(() => window.__gs.game.session?.lobby?.code?.length === 12, null, { timeout: 10000 });
+    const code = await host.evaluate(() => window.__gs.game.session.lobby.code);
+    await guest.evaluate((c) => { window.__gs.ui.prefillJoin(c); window.__gs.ui.doJoin(); }, code);
+    await guest.waitForFunction(() => window.__gs.game.mode === 'lobby', null, { timeout: 12000 });
+    await guest.evaluate(() => window.__gs.game.session.setReady(true)); await host.waitForTimeout(300); await host.bringToFront();
+    await host.evaluate(() => window.__gs.game.session.start());
+    for (let n = 1; n <= 2; n++) {
+      await host.waitForFunction((r) => { const w = window.__gs.game.session.world; return w.phase === 'play' && w.round === r; }, n, { timeout: 25000 }); await host.waitForTimeout(1500);
+      await host.evaluate(() => { window.__gs.game.session.world.players[1].x = 40; });
+      await host.waitForSelector('.save-rep.on', { timeout: 10000 }); await host.click('.save-rep');
+      await host.waitForFunction((k) => window.__gs.game.replays.clips.size === k, n, { timeout: 10000 });
+    }
+    await guest.waitForFunction(() => window.__gs.game.replays.clips.size === 2, null, { timeout: 25000 });
+    const old = await guest.evaluate(() => { const r = window.__gs.game.replays, id = r.list()[1].id; r.vote(id); return id; });
+    await host.waitForFunction((id) => { const r = window.__gs.game.replays; return r.list()[0].id === id && r.count(id) === 1; }, old, { timeout: 25000 });
+    await host.evaluate(() => window.__gs.ui.leaveToTitle()); await host.click('[data-act="replays"]');
+    const first = await host.getAttribute('.clip:first-child [data-rp="vote"]', 'data-id'); if (first !== old) throw Error('the voted clip is not on top');
+    await host.click('.clip:first-child [data-rp="play"]'); await host.waitForFunction(() => window.__gs.game.mode === 'replay' && window.__gs.game.replay.t > 1, null, { timeout: 10000 });
+    await host.screenshot({ path: path.join(shots, 'sim-replay.png') }); await host.keyboard.press('Escape');
+    if (await host.evaluate(() => window.__gs.game.mode) !== 'menu') throw Error('replay did not close');
+    for (const p of [host, guest]) if (p.errs.length) throw Error(p.errs[0]);
+    return '2 clips saved by the host, both reached the guest, the guest\'s vote put the older one on top for both';
+  } finally { await ctx.close(); }
+});
 await step('SIMULATED IU public games: Search finds nobody, then joins a public lobby', async () => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   try {

@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { damp, dampAngle, wrapAngle, clamp, lerp } from '../core/util.js';
 
+// with a mouse the menu rests zoomed out, and pointing somewhere zooms in to the normal size there
+const HOVER = !globalThis.matchMedia?.('(hover: none)').matches;
 export class CameraRig {
   constructor(camera) {
     this.cam = camera;
@@ -47,7 +49,7 @@ export class CameraRig {
       // no circling by itself: only the mouse moves the view. Coming from elsewhere it swings back to the front without a jump
       if (this.prevMode === 'select') this.orbit = wrapAngle((this.yawS ?? 0) - px * 0.32);
       this.orbit *= Math.exp(-dt * 1.6);
-      tx = 0; ty = 0; tz = 0; dist = (opts.menuDist ?? 30) * fit; elev = 0.55 + py * 0.14; yaw = this.orbit + px * 0.32;
+      tx = 0; ty = 0; tz = 0; dist = (opts.menuDist ?? (HOVER ? 42 : 30)) * fit; elev = 0.55 + py * 0.14; yaw = this.orbit + px * 0.32;
       // look toward the spot under the mouse (across the screen plane) and dolly in on it
       tx += Math.cos(yaw) * px * 2.4; tz -= Math.sin(yaw) * px * 2.4; ty -= py * 1.2;
       dist *= 1 - 0.07 * Math.min(1, Math.hypot(px, py));

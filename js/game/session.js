@@ -13,7 +13,7 @@ import { ARENAS } from '../data/arenas.js';
 
 export const MAX_PLAYERS = 4;
 const emptySlot = () => ({ kind: 'empty' });
-const cleanName = (n, fallback) => (NAMES_LOCKED ? (isPresetName(n) ? n : fallback) : (String(n || '').replace(/[^\w \-!?.★♥]/g, '').trim().slice(0, 12) || fallback));
+export const cleanName = (n, fallback) => (NAMES_LOCKED ? (isPresetName(n) ? n : fallback) : (String(n || '').replace(/[^\w \-!?.★♥]/g, '').trim().slice(0, 12) || fallback));
 
 class Emitter {
   constructor() { this._h = {}; }
@@ -73,6 +73,7 @@ export class HostSession extends Emitter {
       if (m.name) s.name = cleanName(m.name, s.name);
       this.changed();
     } else if (m.t === 'ping') this.net.send(id, { t: 'pong', c: m.c });
+    else if (REPLAY_MSG.has(m.t)) this.emit('replay', m, id);
   }
 
   onHello(id, m) {
@@ -94,7 +95,7 @@ export class HostSession extends Emitter {
     }
     this.peerSlot.set(id, slot);
     slots[slot].peer = id;
-    this.net.send(id, { t: 'welcome', slot, lobby: this.publicLobby() });
+    this.net.send(id, { t: 'welcome', slot, lobby: this.publicLobby() }); this.emit('peer', id);
     if (this.state !== 'lobby' && this.world) this.net.send(id, { t: 'start', cfg: this.matchCfg, rejoin: 1 });
     this.emit('toast', `${slots[slot].name} joined`);
     this.changed();
@@ -258,6 +259,8 @@ export class HostSession extends Emitter {
   close() { clearInterval(this.watchdog); this.net?.close(); this.closed = true; }
 }
 
+const REPLAY_MSG = new Set(['rv', 'rq', 'rc']); // saved clips and votes (replays.js)
+
 // ------------------------------------------------------------------ CLIENT
 export class ClientSession extends Emitter {
   constructor({ code, name, fighter, cid, pub = false }) {
@@ -291,7 +294,8 @@ export class ClientSession extends Emitter {
     this.lastHeard = performance.now();
     switch (m.t) {
       case 's': if (this.sync) this.sync.push(m); break;
-      case 'welcome': this.localSlot = m.slot; this.lobby = m.lobby; this.state = 'lobby'; this.emit('lobby', m.lobby); break;
+      case 'welcome': this.localSlot = m.slot; this.lobby = m.lobby; this.state = 'lobby'; this.emit('lobby', m.lobby); this.emit('peer'); break;
+      case 'rv': case 'rq': case 'rc': this.emit('replay', m); break; // saved clips and votes
       case 'lobby': this.lobby = m.lobby; this.emit('lobby', m.lobby); break;
       case 'start': this.matchCfg = m.cfg; this.sync = new ClientSync(m.cfg, this.localSlot); this.state = 'match'; this.emit('start', m.cfg, this.localSlot); break;
       case 'end': this.state = 'lobby'; this.sync = null; this.emit('end'); break;

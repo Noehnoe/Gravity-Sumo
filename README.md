@@ -57,7 +57,7 @@ All twelve fighters have the same weight, speed and power. What sets them apart 
 - **Event music:** the lobby, match point (someone needs one more round), sudden death and the podium (a victory anthem, or a "next time" theme when someone else wins) each have their own track. When it comes down to two fighters a tension sting plays, and the music goes muffled while the game is paused.
 - **Settings → Christmas look** (on by default) puts snow, trees, presents and fairy lights around every arena and snow on the title. It is only decoration: turn it off for the plain space look.
 - **Settings → Casual music** is on by default. Turn it off for hype mode: the music (menus and matches) gets a funk groove with syncopated kicks, slap bass, guitar scratches and claps, plus a beat drop at every new section. Flipping the switch builds up and drops into the new style on the next bar.
-- To play on your home Wi-Fi, double-click `play-lan.bat` (Windows) or run `python serve.py`. It prints the address for other devices (like `http://192.168.x.x:8765`), and the lobby's **Copy invite link** button uses that address automatically. Any other web server works too, but then invite links copied at `localhost` only work on that computer. Opening `index.html` directly from disk does not work.
+- To play on your home Wi-Fi, double-click `play-lan.bat` (Windows) or `play-lan.command` (Mac: the first time, right-click it and choose Open, or run `bash play-lan.command` in Terminal), or run `python serve.py` (`python3` on a Mac). It prints the address for other devices (like `http://192.168.x.x:8765`), and the lobby's **Copy invite link** button uses that address automatically. Any other web server works too, but then invite links copied at `localhost` only work on that computer. Opening `index.html` directly from disk does not work.
 
 Built with three.js and PeerJS (MIT licensed, included in `vendor/`).
 
@@ -85,3 +85,7 @@ npm run release      # = npm run build:arena && npm run test:arena
 
 A plain push of changed sources **without** rebuilding leaves IU Arena on the old build;
 `npm run test:arena` fails with "arena/ is stale" when that happens.
+
+## Replays
+
+The last seconds of every round are always recorded. After a round (or on the results screen) press **SAVE REPLAY**; saved clips are under **REPLAYS** on the title screen, where everyone has one vote per clip and the most votes is always on top. There is no central server: clips and votes are stored on each device and swapped with the people you share a room with (on IU Arena also with everyone who has the Replays screen open at the same time), so the list grows as you play with others. Votes are friendly, not secured against cheating.

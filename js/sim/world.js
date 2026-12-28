@@ -473,7 +473,7 @@ export class World {
         if (this.players.every((p) => p.state !== 'alive' || Math.hypot(p.x - pt.x, p.z - pt.z) > 2.6)) {
           const type = POWERUPS[Math.floor(this.rnd() * POWERUPS.length)];
           this.powerups.push({ id: this.puId++, type, x: pt.x, z: pt.z, t: 0 });
-          this.emit('puSpawn', { type, x: pt.x, z: pt.z });
+          this.emit('puSpawn', { pu: type, x: pt.x, z: pt.z });
           break;
         }
       }
@@ -502,7 +502,7 @@ export class World {
       this.wells.push({ x, z, t: 4.5, r: 6, owner: p.slot });
       this.emit('well', { x, z, s: p.slot });
     }
-    this.emit('pickup', { s: p.slot, type, x: p.x, z: p.z });
+    this.emit('pickup', { s: p.slot, pu: type, x: p.x, z: p.z });
   }
 
   // ---------------------------------------------------------------- asteroids

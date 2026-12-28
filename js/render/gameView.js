@@ -573,7 +573,7 @@ export class GameView {
       case 'shieldPop': { fx.sparks(e.x, 1, e.z, 0x40d8ff, 40, 8, { up: 1, grav: 2, life: 0.6 }); fx.dome(e.x, 0, e.z, 2.2, 0x40d8ff, { dur: 0.3, hy: 1 }); A?.shield(this.pan(e.x)); break; }
       case 'bedrock': { fx.sparks(e.x, 1, e.z, 0xff9a3c, 30, 6, { up: 1, life: 0.6 }); fx.ring(e.x, e.z, 2.5, 0xff9a3c, { dur: 0.35 }); A?.bedrock(this.pan(e.x)); this.emitUI('toast', { s: e.s, text: 'BEDROCK!' }); break; }
       case 'abil': this.abilityEvent(e); break;
-      case 'pickup': { fv(e.s)?.onEvent('pickup'); const c = PU_COLORS[e.type]; fx.sparks(e.x, 1, e.z, c, 30, 5, { up: 1.5, grav: -2, life: 0.7 }); fx.flash(e.x, 1, e.z, c, 3.5, 0.3); fx.ring(e.x, e.z, 2, c, { dur: 0.3 }); A?.pickup(e.type, this.pan(e.x)); break; }
+      case 'pickup': { fv(e.s)?.onEvent('pickup'); const c = PU_COLORS[e.pu]; fx.sparks(e.x, 1, e.z, c, 30, 5, { up: 1.5, grav: -2, life: 0.7 }); fx.flash(e.x, 1, e.z, c, 3.5, 0.3); fx.ring(e.x, e.z, 2, c, { dur: 0.3 }); A?.pickup(e.pu, this.pan(e.x)); break; }
       case 'puSpawn': A?.spawn(this.pan(e.x)); break;
       case 'well': A?.well(this.pan(e.x)); break;
       case 'roundStart': A?.arrive(); this.clearMatchObjects(); this.cam.mode = 'game'; for (const f of this.fighters.values()) f.onEvent('spawn'); break;

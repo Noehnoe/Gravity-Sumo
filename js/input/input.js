@@ -32,13 +32,15 @@ export class LocalInput {
         if (acts.includes('pulse')) this.pulseLatch = true;
         for (const f of this.pressedListeners) f(e.code);
       }
-      this.keys.add(code);
+      // Mac: while Cmd is held the system never reports other keys being let go, so they would stay stuck
+      if (!(e.metaKey && !MODIFIERS.has(code))) this.keys.add(code);
       // keep bound keys from scrolling the page or toggling browser features (Space, arrows, '/', Tab …)
       if (acts.length && !MODIFIERS.has(code) && !e.ctrlKey && !e.metaKey) e.preventDefault();
     });
     addEventListener('keyup', (e) => {
       const code = normCode(e.code);
       this.keys.delete(code);
+      if (code === 'Meta') this.keys.clear(); // see above: let go of everything that was held with Cmd
       if (!this.actsOf(code).includes('aim')) return;
       if (settings.aimStyle === 'hold') { if (!this.held('aim')) this.setAim(false); }
       else if (this.aimDown === code) { this.aimDown = null; if (!this.aimUsed) this.setAim(!this.aimMode); }

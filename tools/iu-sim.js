@@ -7,7 +7,10 @@
   const listeners = {};
   const emit = (ev, d) => (listeners[ev] || []).forEach((f) => f(d));
   const bus = new BroadcastChannel('iusim');
-  let room = null, joinedAt = 0, roll = null; // roll: members answering a 'who' while we join
+  let room = null, opt = {}, joinedAt = 0, roll = null; const members = new Map();
+  const roster = () => { const all = [...members].map(([id, at]) => ({ id, at })).concat({ id: player, at: joinedAt }).sort((a, b) => a.at - b.at); emit('room', { self: player, players: all.map((x) => ({ id: x.id })), host: all[0].id, mode: opt.mode, limit: opt.limit }); };
+  const size = (d, max) => { if (JSON.stringify(d).length + 80 > max) throw new Error('message too big'); return d; };
+  // roll: members answering a 'who' while we join
   const peers = new Map(); // id -> SimPeer (local)
   const conns = new Map(); // connectionId -> SimConn (local end)
   const send = (m) => bus.postMessage({ ...m, room });
@@ -17,7 +20,9 @@
     else if (m.k === 'accept' && conns.has(m.cid + 'b')) conns.get(m.cid + 'b').opened();
     else if (m.k === 'data' && conns.has(m.cid + m.to)) conns.get(m.cid + m.to).deliver(m.d);
     else if (m.k === 'close' && conns.has(m.cid + m.to)) conns.get(m.cid + m.to).remoteClose();
-    else if (m.k === 'who' && m.from !== player) send({ k: 'here', id: player, at: joinedAt, to: m.from });
+    else if (m.k === 'who' && m.from !== player) { send({ k: 'here', id: player, at: joinedAt, to: m.from }); if (opt.mode === 'sumo-replays') { members.set(m.from, m.at); setTimeout(() => { if (room) roster(); }, 150); } }
+    else if (m.k === 'gone' && members.delete(m.from)) roster();
+    else if (m.k === 'msg' && m.from !== player && (!m.to || m.to === player)) emit('message', { from: m.from, data: m.d });
     else if (m.k === 'here' && m.to === player && roll) roll.push(m);
     else if (m.k === 'hello') { emit('room', { self: player, players: [{ id: player }], host: player, mode: 'sumo', limit: 4 }); }
   };
@@ -48,15 +53,19 @@
     roomCode() { return Array.from({ length: 12 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join(''); },
     join(opts) {
       if (opts.mode && !/^[a-z0-9_-]{1,32}$/.test(opts.mode)) throw new Error('bad mode');
-      room = (opts.mode || '') + ':' + (opts.code || 'public'); joinedAt = Date.now() + Math.random(); roll = [];
-      send({ k: 'who', from: player }); // the earliest member present is the room's host
+      room = (opts.mode || '') + ':' + (opts.code || 'public'); joinedAt = Date.now() + Math.random(); roll = []; opt = opts; members.clear();
+      send({ k: 'who', from: player, at: joinedAt }); // the earliest member present is the room's host
       setTimeout(() => {
+        if (!roll) return; if (opt.mode === 'sumo-replays') { for (const x of roll) members.set(x.id, x.at); roll = null; roster(); return; }
         const all = [...roll, { id: player, at: joinedAt }].sort((a, b) => a.at - b.at); roll = null;
         emit('room', { self: player, players: all.map((x) => ({ id: x.id })), host: all[0].id, mode: opts.mode, limit: opts.limit });
       }, 120);
     },
     // like the live service: leaving a room is followed by an 'offline' event a moment later
-    leave() { room = null; roll = null; for (const p of peers.values()) p.destroy(); setTimeout(() => emit('offline'), 40); },
+    // limits from the guide: 8192 characters to everyone, 65536 to one player
+    send(d) { if (room) send({ k: 'msg', from: player, d: size(d, 8192) }); },
+    sendTo(id, d) { if (room) send({ k: 'msg', from: player, to: id, d: size(d, 65536) }); },
+    leave() { if (room) send({ k: 'gone', from: player }); room = null; members.clear(); roll = null; for (const p of peers.values()) p.destroy(); setTimeout(() => emit('offline'), 40); },
     Peer: SimPeer,
   };
 })();

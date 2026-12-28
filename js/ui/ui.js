@@ -20,6 +20,7 @@ import { SUDDEN_DEATH, edgeDistance } from '../sim/arena.js';
 import { UIFx } from './uifx.js';
 import { snowTitle } from './snowcap.js';
 import { warmUI } from './warmup.js';
+import { clipTitle } from '../game/clip.js';
 import { KEY_ACTIONS, defaultKeys, keyLabel, keysLabel, normCode } from '../core/keys.js';
 
 const $ = (root, sel) => root.querySelector(sel);
@@ -39,6 +40,9 @@ const PU_INFO = {
   shield: ['SHIELD', 'Blocks one hit completely.', '#40d8ff'],
 };
 const ICONS = {
+  film: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg>',
+  up: '<svg viewBox="0 0 24 24"><path d="M12 4l8 9h-5v7H9v-7H4z" fill="currentColor"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   host: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M8.2 15.8a5.4 5.4 0 010-7.6M15.8 8.2a5.4 5.4 0 010 7.6M5.3 18.7a9.5 9.5 0 010-13.4M18.7 5.3a9.5 9.5 0 010 13.4"/></svg>',
   join: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h4a2 2 0 012 2v12a2 2 0 01-2 2h-4"/><path d="M3 12h11M10 8l4 4-4 4"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/><path d="M7.5 10.5a3 3 0 013-3" opacity=".6"/></svg>',
@@ -98,7 +102,7 @@ export class UI {
     this.tags = new Map();
     this.screen = null; this.lobby = null; this.lastHud = null;
     this.koFeed = $(this.root, '.ko-feed'); this.toasts = $(this.root, '.toasts');
-    this.bindTitle(); this.bindJoin(); this.bindSearch(); this.bindLobby(); this.bindHud(); this.bindModals();
+    this.bindTitle(); this.bindJoin(); this.bindSearch(); this.bindLobby(); this.bindHud(); this.bindModals(); this.bindReplays(); this.bindOutside();
     // Ctrl aim mode: toast + ability-card row + crosshair cursor
     game.input.onAim((on) => {
       document.body.classList.toggle('aiming', on);
@@ -112,7 +116,7 @@ export class UI {
     this.bindGame();
     // UI effects: cursor stardust, floating stars, click shockwaves, spotlight/tilt; the menu camera leans toward the mouse
     this.fx = new UIFx(this, {
-      active: () => this.screen !== 'hud' || !!this.modalOpen,
+      active: () => (this.screen !== 'hud' && !this.watching) || !!this.modalOpen,
       lowFx: () => game.renderer?.q?.name === 'low',
       aurora: () => game.view?.aurora,
       onHover: () => this.sfx('hover'),
@@ -122,7 +126,7 @@ export class UI {
     this.refreshName();
     snowTitle($(this.root, '.logo'));
     addEventListener('keydown', (e) => {
-      if (e.code === 'Escape') { if (this.modalOpen) this.closeModals(); else if (this.screen === 'hud') this.openPause(); else if (this.screen === 'join' || this.screen === 'lobby') this.leaveToTitle(); }
+      if (e.code === 'Escape') { if (this.modalOpen) this.closeModals(); else if (this.screen === 'hud') this.openPause(); else if (this.watching) this.stopWatching(); else if (this.screen === 'join' || this.screen === 'lobby' || this.screen === 'replays') this.leaveToTitle(); }
       if (e.code === 'Enter' && this.screen === 'title' && !this.modalOpen && document.activeElement?.tagName !== 'INPUT') this.go('practice');
     });
   }
@@ -146,7 +150,7 @@ export class UI {
     for (const el of this.root.querySelectorAll('.scr')) el.classList.toggle('on', el.dataset.scr === name);
     this.touch.show(name === 'hud' && isTouchDevice());
     document.body.dataset.screen = name;
-    if (name !== 'hud') { this.clearTags(); $(this.root, '[data-scr="hud"] .results')?.classList.remove('on'); } // leaving the match: close the results card
+    if (name !== 'hud') { this.saveBtn?.classList.remove('on'); this.clearTags(); $(this.root, '[data-scr="hud"] .results')?.classList.remove('on'); } // leaving the match: close the results card
   }
   toast(text, color) {
     const t = document.createElement('div'); t.className = 'toast'; t.textContent = text;
@@ -167,6 +171,7 @@ export class UI {
     else if (action === 'join') { this.show('join'); setTimeout(() => $(this.root, '.code-input').focus(), 60); }
     else if (action === 'search') { this.show('search'); this.runSearch(); }
     else if (action === 'practice') { this.game.practice(settings.fighter); this.show('lobby'); }
+    else if (action === 'replays') this.openReplays();
     else if (action === 'help') this.openModal('help');
     else if (action === 'settings') this.openSettings();
     this.requestImmersive(action);
@@ -179,6 +184,16 @@ export class UI {
     if ('wakeLock' in navigator && !this.wake) navigator.wakeLock.request('screen').then((w) => { this.wake = w; w.addEventListener('release', () => { this.wake = null; }); }).catch(() => {});
   }
   leaveToTitle() { this.sfx('back'); this.game.leave(); this.show('title'); }
+
+  // Join, Search and Replays: a click outside the box goes back to the title. Never in the lobby
+  // (Host game / Practice), where a stray click would close the room.
+  bindOutside() {
+    for (const S of this.root.querySelectorAll('.scr-join')) {
+      let down = false; // the press must start outside too: selecting text and letting go outside doesn't count
+      S.addEventListener('pointerdown', (e) => { down = e.target === S; });
+      S.addEventListener('click', (e) => { if (down && e.target === S && !this.watching) this.leaveToTitle(); down = false; });
+    }
+  }
 
   // ------------------------------------------------------------------ title
   bindTitle() {
@@ -219,6 +234,61 @@ export class UI {
     this.joining = true; this.game.audio?.unlock();
     $(j, '.join-status').textContent = 'Connecting…'; $(j, '.join-status').className = 'join-status busy';
     this.game.join(code, settings.fighter);
+  }
+
+  // ------------------------------------------------------------------ saved replays: watch, vote, best on top
+  bindReplays() {
+    const g = this.game, S = $(this.root, '[data-scr="replays"]');
+    // SAVE REPLAY floats over the match (its own layer: it must stay tappable above the touch stick)
+    const b = this.saveBtn = document.createElement('button'); b.className = 'btn primary save-rep'; b.innerHTML = `${ICONS.film}<span>SAVE REPLAY</span>`;
+    document.body.appendChild(b);
+    const save = () => { this.game.audio?.unlock(); this.sfx('click'); g.saveReplay(); this.paintSave(); };
+    b.addEventListener('click', () => { b.blur(); save(); }); this.saveReplay = save;
+    g.on('replaySaved', (ok) => { this.paintSave(); this.sfx(ok ? 'ready' : 'error'); this.toast(ok ? '🎬 Replay saved! Find it under REPLAYS on the title screen' : 'This replay could not be saved'); });
+    g.on('replayPeers', (n) => { $(S, '.rp-live').textContent = n < 0 ? 'Reconnecting…' : n ? `🟢 ${n} other player${n > 1 ? 's' : ''} here now, swapping replays` : 'Nobody else is here right now. New replays show up when someone opens this screen.'; });
+    g.replays.on(() => { if (this.screen === 'replays') this.paintReplays(); });
+    S.addEventListener('click', (e) => {
+      const t = e.target.closest('button'); if (!t) return;
+      if (t.classList.contains('btn-back')) { if (this.watching) this.stopWatching(); else this.leaveToTitle(); return; }
+      const [a, id] = [t.dataset.rp, t.dataset.id || this.watching];
+      if (a === 'play') { this.sfx('click'); this.watch(id); }
+      else if (a === 'vote') { this.sfx(g.replays.voted(id) ? 'back' : 'ready'); g.replays.vote(id); }
+      else if (a === 'stop') this.stopWatching();
+      else if (a === 'del') { this.sfx('click'); if (this.delAsk === id) { this.delAsk = null; g.replays.remove(id); } else { this.delAsk = id; this.paintReplays(); clearTimeout(this.delT); this.delT = setTimeout(() => { this.delAsk = null; if (this.screen === 'replays') this.paintReplays(); }, 3000); } }
+    });
+    g.on('replayTick', (r) => { const i = $(S, '.rp-time i'); i.style.transform = `scaleX(${(r.t / r.len).toFixed(3)})`; $(S, '.rp-badge').classList.toggle('slow', r.speed < 1); });
+  }
+  paintSave() {
+    const g = this.game, saved = !!g.rec.last?.saved, busy = g.wantSave, txt = saved ? 'SAVED ✓' : busy ? 'SAVING…' : 'SAVE REPLAY';
+    for (const b of [this.saveBtn, this.root.querySelector('[data-r="save"]')]) if (b) { b.disabled = saved || busy; $(b, 'span').textContent = txt; }
+  }
+  openReplays() { this.delAsk = null; this.game.replays.refresh(); this.show('replays'); this.paintReplays(); $(this.root, '.clips').scrollTop = 0; $(this.root, '.rp-live').textContent = ''; this.game.openReplayRoom(); }
+  voteBtn(c) { const R = this.game.replays, on = R.voted(c.id), n = R.count(c.id); return `<button class="rp-vote${on ? ' on' : ''}" data-rp="vote" data-id="${c.id}" aria-pressed="${on}" aria-label="Vote for this replay">${ICONS.up}<b>${n}</b><small>${n === 1 ? 'vote' : 'votes'}</small></button>`; }
+  paintReplays() {
+    const S = $(this.root, '[data-scr="replays"]'), R = this.game.replays, list = R.list(), box = $(S, '.clips');
+    if (this.watching) { const c = R.clips.get(this.watching); if (c) $(S, '.rp-v').innerHTML = this.voteBtn(c); }
+    box.innerHTML = list.map((c, i) => {
+      const w = c.players.find((p) => p[0] === c.w) || c.players[0], f = fdef(w[1]), a = ARENAS[ARENA_INDEX[c.arena] ?? 0], n = R.count(c.id);
+      return `<div class="game-row clip${i === 0 && n ? ' top' : ''}" style="--c:${cssHex(f.color)}">
+        <div class="rp-rank">${i === 0 && n ? '👑' : i + 1}</div>
+        <button class="gr-por rp-play" data-rp="play" data-id="${c.id}" aria-label="Watch">${portraitSlot(f.id)}<i>▶</i></button>
+        <div class="gr-txt"><b>${esc(clipTitle(c))}</b><small>${esc(a.name)} · ${c.players.length} fighters · saved by ${R.mine(c) ? 'you' : esc(c.name)}</small></div>
+        ${this.voteBtn(c)}<button class="icon-btn rp-del${this.delAsk === c.id ? ' ask' : ''}" data-rp="del" data-id="${c.id}" aria-label="Remove from this device">${this.delAsk === c.id ? '<span>Remove?</span>' : ICONS.trash}</button></div>`;
+    }).join('');
+    paintPortraits(box);
+    $(S, '.rp-empty').hidden = list.length > 0;
+  }
+  watch(id) {
+    if (!this.game.playReplay(id)) return;
+    const c = this.game.replays.clips.get(id), S = $(this.root, '[data-scr="replays"]');
+    this.watching = id; S.classList.add('watching');
+    $(S, '.rp-title').textContent = clipTitle(c);
+    $(S, '.rp-who').innerHTML = c.players.map(([slot, f, name]) => `<span style="--c:${slotCss(slot)}"><i></i>${esc(name)} <small>${fdef(f).name}</small></span>`).join('');
+    this.paintReplays();
+  }
+  stopWatching() {
+    this.sfx('back'); this.watching = null; $(this.root, '[data-scr="replays"]').classList.remove('watching');
+    this.game.enterMenu(); this.show('replays'); this.paintReplays();
   }
 
   // ------------------------------------------------------------------ search for public games
@@ -411,6 +481,7 @@ export class UI {
     $(H, '.results').addEventListener('click', (e) => {
       const b = e.target.closest('[data-r]'); if (!b) return;
       const s = this.game.session; this.sfx('click');
+      if (b.dataset.r === 'save') { this.saveReplay(); return; }
       if (b.dataset.r === 'rematch' && s?.isHost) { s.backToLobby(); setTimeout(() => s.start(), 50); }
       else if (b.dataset.r === 'lobby' && s?.isHost) s.backToLobby();
       else if (b.dataset.r === 'leave') this.leaveToTitle();
@@ -605,7 +676,7 @@ export class UI {
     if (this.screen !== 'hud') return;
     switch (type) {
       case 'count': this.banner(`<div class="count">${e.n}</div>`, 'c', 800); break;
-      case 'go': this.banner('<div class="go">SUMO!</div>', 'g', 900); break;
+      case 'go': this.banner('<div class="go">SUMO!</div>', 'g', 900); this.saveBtn.classList.remove('on'); break;
       case 'suddenDeath': this.banner('<div class="sd-b">SUDDEN DEATH</div><div class="sub">the arena is collapsing!</div>', 'sdb', 1800); break;
       case 'bridgeBreak': this.toast('The bridge collapsed!', '#ffb347'); break;
       case 'ko': {
@@ -618,16 +689,16 @@ export class UI {
         else if (e.by === this.localSlot) { this.banner('<div class="ko-you">K.O.!</div>', 'koy', 900); this.game.audio?.koHit(this.myKos = (this.myKos || 0) + 1); }
         break;
       }
-      case 'pickup': if (e.s === this.localSlot) { const [n, d, c] = PU_INFO[e.type]; this.toast(`${n} — ${d}`, c); } break;
+      case 'pickup': if (e.s === this.localSlot) { const [n, d, c] = PU_INFO[e.pu]; this.toast(`${n} — ${d}`, c); } break;
       case 'toast': this.toast(e.text, slotCss(e.s)); break;
       case 'roundEnd': {
-        const w = e.w;
+        const w = e.w; if (this.game.canSave) { this.paintSave(); this.saveBtn.classList.add('on'); }
         const champ = e.champ;
         if (w < 0) this.banner('<div class="re">DRAW!</div><div class="sub">nobody survived</div>', 're', 3000);
         else this.banner(`<div class="re" style="--c:${slotCss(w)}">${w === this.localSlot ? (champ ? 'YOU WIN THE MATCH!' : 'YOU WIN THE ROUND!') : esc(this.nameOf(w)) + (champ ? ' WINS THE MATCH' : ' WINS THE ROUND')}</div>${champ ? '<div class="sub">CHAMPION OF THE ARENA</div>' : ''}`, 're', 3000);
         break;
       }
-      case 'matchEnd': this.showResults(e.w); break;
+      case 'matchEnd': this.saveBtn.classList.remove('on'); this.showResults(e.w); break;
       case 'roundStart': this.lastSecond = -1; this.myKos = 0; break;
     }
   }
@@ -652,9 +723,9 @@ export class UI {
         <table class="res-table"><tr><th></th><th>ROUNDS</th>${w ? '<th>KOs</th><th>FALLS</th>' : ''}</tr>
           ${stats.map((x) => `<tr class="${x.p.slot === winner ? 'w' : ''}"><td style="color:${slotCss(x.p.slot)}">${esc(x.p.slot === this.localSlot ? 'YOU' : x.p.name)}</td><td>${x.sc}</td>${w ? `<td>${x.kos ?? 0}</td><td>${x.falls ?? 0}</td>` : ''}</tr>`).join('')}
         </table>
-        <div class="res-btns">${s?.isHost ? '<button class="btn primary" data-r="rematch">REMATCH</button><button class="btn" data-r="lobby">LOBBY</button>' : '<div class="cta-why">Waiting for the host…</div>'}<button class="btn ghost" data-r="leave">LEAVE</button></div>
+        <div class="res-btns">${s?.isHost ? '<button class="btn primary" data-r="rematch">REMATCH</button><button class="btn" data-r="lobby">LOBBY</button>' : '<div class="cta-why">Waiting for the host…</div>'}${this.game.rec.last ? `<button class="btn" data-r="save">${ICONS.film}<span>SAVE REPLAY</span></button>` : ''}<button class="btn ghost" data-r="leave">LEAVE</button></div>
       </div>`;
-    paintPortraits(R);
+    paintPortraits(R); this.paintSave();
     setTimeout(() => R.classList.add('on'), 2800); // let the podium rise first
     this.game.audio?.victory(me);
   }
@@ -795,7 +866,7 @@ const TEMPLATE = /* html */`
       <button class="mbtn" data-act="search"><i class="mi">${ICONS.search}</i><span class="mt"><b>SEARCH FOR GAMES</b><small>Find a public game to join</small></span><i class="mchev">${ICONS.chevR}</i></button>
       <button class="mbtn" data-act="practice" data-iu-start><i class="mi">${ICONS.target}</i><span class="mt"><b>PRACTICE</b><small>You vs bot fighters</small></span><i class="mchev">${ICONS.chevR}</i></button>
     </nav>
-    <div class="menu-row"><button class="chip" data-act="help">${ICONS.help}<span>How to play</span></button><button class="chip" data-act="settings">${ICONS.gear}<span>Settings</span></button></div>
+    <div class="menu-row"><button class="chip" data-act="replays">${ICONS.film}<span>Replays</span></button><button class="chip" data-act="help">${ICONS.help}<span>How to play</span></button><button class="chip" data-act="settings">${ICONS.gear}<span>Settings</span></button></div>
   </div>
   <footer class="title-foot">${ICONS.wifi}<span>${ARENA ? '2–4 players · one device each' : '2–4 players · one device each · same Wi-Fi'}</span></footer>
 </section>
@@ -825,6 +896,20 @@ const TEMPLATE = /* html */`
     <button class="btn big primary btn-refresh"><span>${ARENA ? 'FIND A GAME' : 'SEARCH AGAIN'}</span></button>
     <div class="join-tip">Hosts make a game public with the <b>🌐 Private / Public</b> switch in their lobby.</div>
   </div>
+</section>
+
+<section class="scr scr-join scr-replays" data-scr="replays">
+  <button class="btn-back icon-btn" aria-label="Back">${ICONS.back}</button>
+  <div class="panel join-panel replays-panel">
+    <h2>REPLAYS</h2>
+    <p>Vote for the best ones. Most votes is always on top.</p>
+    <div class="games clips"></div>
+    <p class="rp-empty">No replays yet. After any round, press <b>SAVE REPLAY</b>.</p>
+    <div class="join-status rp-live"></div>
+    <div class="join-tip">${ARENA ? 'Replays and votes are shared with everyone who has this screen open, and with people you play with.' : 'Replays and votes are swapped with everyone you share a room with.'}</div>
+  </div>
+  <div class="rp-badge"><i></i><b>REPLAY</b><em>SLOW MOTION</em></div>
+  <div class="rp-bar"><div class="rp-info"><div class="rp-title"></div><div class="rp-who"></div><div class="rp-time"><i></i></div></div><div class="rp-v"></div><button class="btn" data-rp="stop"><span>BACK</span></button></div>
 </section>
 
 <section class="scr scr-lobby" data-scr="lobby">
@@ -919,6 +1004,7 @@ const TEMPLATE = /* html */`
     <div class="step"><div class="ico i-abil"></div><b>ABILITY</b><span>Every fighter has one unique <em>signature move</em>.</span><small><em class="kh" data-kh="abil"></em> · gamepad X or Y · ★ button</small></div>
   </div>
   <div class="pus">${Object.entries(PU_INFO).map(([k, [n, d, c]]) => `<div class="pu" style="--c:${c}"><i></i><b>${n}</b><span>${d}</span></div>`).join('')}</div>
+  <p class="fine">🎬 The game is always recording: press <b>SAVE REPLAY</b> after a round, then watch and vote under <b>REPLAYS</b> on the title screen.</p>
   <p class="fine">All fighters share the same stats — only their signature ability differs. Check them in the lobby. Bump into rivals while dashing for a big hit!</p>
   </div>
 </div></div>

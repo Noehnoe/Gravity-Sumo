@@ -8,7 +8,7 @@ export function isPresetName(n) { return typeof n === 'string' && new RegExp(`^(
 const KEY = 'gravsumo.settings.v1';
 const memory = new Map();
 const settingsListeners = [];
-const store = globalThis.__GS_ARENA__ ? {
+export const store = globalThis.__GS_ARENA__ ? {
   get(k) { const a = iu(); return a ? a.storage.getItem(k) : memory.get(k); },
   set(k, v) { const a = iu(); if (a) { try { a.storage.setItem(k, v); } catch { /* quota */ } } else memory.set(k, v); },
 } : {

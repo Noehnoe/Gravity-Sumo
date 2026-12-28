@@ -19,21 +19,47 @@ const sid = () => Math.random().toString(36).slice(2, 10);
 
 // IU listeners are registered once; each room attempt swaps in its own callbacks.
 let cur = null, hooked = false, leftAt = -1e9;
-function enterRoom(opts, onRoom, onOffline, onError) {
+function enterRoom(opts, onRoom, onOffline, onError, onMessage = null) {
   const a = iu();
-  cur = { onRoom, onOffline, onError };
+  cur = { onRoom, onOffline, onError, onMessage };
   if (!hooked) {
     hooked = true;
     a.on?.('room', (r) => cur?.onRoom(r));
     // IU reports 'offline' after we leave a room on purpose (e.g. switching Private -> Public): not a lost connection
     a.on?.('offline', () => { if (performance.now() - leftAt > 4000) cur?.onOffline(); });
     a.on?.('roomError', (e) => cur?.onError(e));
+    a.on?.('message', (m) => cur?.onMessage?.(m));
   }
   a.join(opts);
 }
 function leaveRoom() {
   cur = null; leftAt = performance.now();
   try { iu()?.leave?.(); } catch { /* already gone */ }
+}
+
+// The replay exchange: everyone who has the REPLAYS screen open sits in one public IU room and swaps
+// saved clips and votes, without having to play together. IU fills rooms of up to 16 players.
+export class IUReplayRoom {
+  constructor({ onData, onPeer, onCount }) { this.o = { onData, onPeer, onCount }; this.met = new Set(); this.inside = false; }
+  open() {
+    const a = iu(); if (!onlineAvailable() || !a.send || !a.sendTo) return false;
+    try {
+      enterRoom({ mode: 'sumo-replays', limit: 16 }, (room) => {
+        if (this.closed || !room) return;
+        this.self = room.self; const ids = (room.players || []).map((p) => p?.id).filter((id) => id !== undefined && id !== room.self);
+        for (const id of [...this.met]) if (!ids.includes(id)) this.met.delete(id);
+        if (!this.inside) { this.inside = true; for (const id of ids) this.met.add(id); if (ids.length) this.o.onPeer(); } // to everyone at once
+        else for (const id of ids) this.meet(id);
+        this.o.onCount(ids.length);
+      }, () => { this.inside = false; this.met.clear(); if (!this.closed) this.o.onCount(-1); }, // IU reconnects by itself
+      () => { this.inside = false; if (!this.closed) this.o.onCount(-1); },
+      (m) => { const d = m && parse(m.data); if (this.closed || !d || typeof d !== 'object' || m.from === undefined || m.from === this.self) return; this.meet(m.from); this.o.onData(d, m.from); });
+    } catch { return false; }
+    return true;
+  }
+  meet(id) { if (!this.met.has(id)) { this.met.add(id); this.o.onPeer(id); } }
+  send(msg, to) { if (!this.inside) return; try { if (to === undefined) iu().send(msg); else iu().sendTo(to, msg); } catch { /* left or reconnecting */ } }
+  close() { if (this.closed) return; this.closed = true; leaveRoom(); }
 }
 
 export class IUHost {

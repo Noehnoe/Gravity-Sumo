@@ -11,4 +11,6 @@
   - a real match
   - online play over the LOCAL SIMULATION in `tools/iu-sim.js`
   Commit `arena/` together with the source change. The test fails when `arena/` is stale.
+- Replays: `js/game/clip.js` (record, pack, check, play back) and `js/game/replays.js` (saved clips, votes, swapping over the room as `rv`/`rq`/`rc` messages, parts of at most 3500 characters; on IU Arena also through the public `sumo-replays` room, `IUReplayRoom` in `js/net/iuNet.js`). Outside Arena a second copy is kept in IndexedDB. A new sim event or player field that should show in replays must be added to `EVENTS`/`EV_TEXT`/`F` in clip.js.
+- Macs: test with Playwright's WebKit too (no sound there on Windows). Safari needs `-webkit-backdrop-filter`, `appearance: none` on selects, and doesn't paint a parent's text gradient into positioned children.
 - IU Arena guide: https://iuarena.org/students/studio/guide/v1/en.md (checked: v1 ecd73cf1c009748b; its new demo/recording mode, `IUArenaDemo` + `IU-VIDEO.md`, is not built yet).

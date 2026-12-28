@@ -3,7 +3,10 @@ import { ARENA } from '../core/env.js';
 import { Renderer, QUALITY_ORDER } from '../render/renderer.js';
 import { GameView } from '../render/gameView.js';
 import { LocalInput } from '../input/input.js';
-import { HostSession, ClientSession } from './session.js';
+import { HostSession, ClientSession, cleanName } from './session.js';
+import { ClipRecorder, ClipPlayer } from './clip.js';
+import { Replays } from './replays.js';
+import { IUReplayRoom } from '../net/iuNet.js';
 import { settings, saveSettings, clientId } from '../core/settings.js';
 import { FIGHTERS } from '../data/fighters.js';
 import { ARENAS } from '../data/arenas.js';
@@ -27,6 +30,7 @@ export class Game {
     if (this.view.bootDefer) addEventListener('load', () => this.view.bootReady(), { once: true });
     this.input = new LocalInput();
     this.session = null; this.mode = 'menu';
+    this.rec = new ClipRecorder(); this.replays = new Replays(cleanName); this.replay = null;
     this.t = 0; this.last = performance.now();
     this.frameTimes = []; this.qualityLock = settings.quality !== 'auto';
     this.listeners = {};
@@ -56,7 +60,7 @@ export class Game {
   autoLevel() { return this.saver ? 'low' : settings.autoQuality && settings.autoQuality !== 'ultra' ? settings.autoQuality : 'high'; }
   // frames per second to aim for (0 = as fast as the screen). Menus never need more than 60.
   frameCap() {
-    const away = !document.hasFocus(), menu = this.mode !== 'match' || this.session?.paused || !!this.view.podium;
+    const away = !document.hasFocus(), menu = (this.mode !== 'match' && this.mode !== 'replay') || this.session?.paused || !!this.view.podium;
     const cap = this.qualityLock ? this.renderer.q.fpsCap || 0 : 0; // Low picked by hand: 30
     const want = away ? 30 : this.saver ? (menu ? 30 : 60) : menu ? 60 : 0;
     return cap && want ? Math.min(cap, want) : cap || want;
@@ -121,7 +125,7 @@ export class Game {
 
   // ------------------------------------------------------------------ flow
   enterMenu() {
-    this.mode = 'menu';
+    this.mode = 'menu'; this.replay = null;
     this.view.cam.mode = 'menu';
     this.view.clearMatchObjects();
     this.exitT = 0;
@@ -188,6 +192,10 @@ export class Game {
 
   attach(s) {
     this.session = s;
+    if (s.net) { // saved replays and votes travel between the devices in a room, outside of the fights
+      s.on('replay', (m, from) => this.replays.receive(m, from)); s.on('peer', (id) => this.replays.announce(undefined, id));
+      this.replays.connect({ idle: () => this.mode !== 'match' || this.lastPhase !== 'play', send: (m, to) => { if (!s.isHost) s.net.send(m); else if (to) s.net.send(to, m); else s.net.broadcast(m); } });
+    }
     s.on('lobby', (l) => { if (this.mode === 'joining') { this.mode = 'lobby'; this.emit('mode', 'lobby'); this.playMusic('lobby'); } this.emit('lobby', l); this.previewLobby(l); });
     s.on('start', (cfg, slot) => this.startMatch(cfg, slot));
     s.on('end', () => { this.mode = 'lobby'; this.view.cam.mode = 'menu'; this.emit('mode', 'lobby'); this.playMusic('lobby'); this.previewLobby(s.lobby); });
@@ -219,13 +227,50 @@ export class Game {
     this.view.cam.mode = 'game';
     this.input.enabled = true;
     settings.lastArena = this.session?.lobby?.arena || cfg.arena; saveSettings();
-    this.matchCfg = cfg; this.arenaTrack = this.matchTrack();
+    this.matchCfg = cfg; this.arenaTrack = this.matchTrack(); this.rec.reset(cfg); this.wantSave = false;
     this.playMusic(this.arenaTrack);
     this.emit('match', cfg, slot);
   }
 
   leave() { this.closeSession(); this.enterMenu(); }
-  closeSession() { if (this.session) { this.session.close(); this.session = null; } this.lobbyKey = null; this.exitT = 0; }
+  // IU Arena: while REPLAYS is open, swap clips and votes with everyone else who has it open
+  openReplayRoom() {
+    if (!ARENA || this.replayRoom || this.session) return;
+    const R = this.replays, room = new IUReplayRoom({ onData: (m, from) => R.receive(m, from), onPeer: (id) => R.announce(undefined, id), onCount: (n) => this.emit('replayPeers', n) });
+    R.connect({ idle: () => true, every: 150, direct: true, send: (m, to) => room.send(m, to) });
+    if (room.open()) this.replayRoom = room; else R.connect(null);
+  }
+  closeReplayRoom() { if (this.replayRoom) { this.replayRoom.close(); this.replayRoom = null; this.replays.connect(null); } }
+  closeSession() { this.closeReplayRoom(); if (this.session) { this.session.close(); this.session = null; this.replays.connect(null); } this.lobbyKey = null; this.exitT = 0; }
+
+  // ------------------------------------------------------------------ replays
+  // SAVE REPLAY: keeps the round that just ended. Pressed right at the K.O. it waits until the last moment is recorded too.
+  get canSave() { return !!this.rec.last && !this.rec.last.saved && !this.wantSave; }
+  saveReplay() { if (this.canSave) { this.wantSave = true; this.checkSave(); } }
+  checkSave() {
+    if (!this.wantSave || !this.rec.ready) return;
+    this.wantSave = false; let ok = false;
+    try { const c = this.rec.pack(this.replays.meta(settings.name)); ok = !!c && this.replays.add(c); } catch (e) { console.error(e); }
+    if (ok) this.rec.last.saved = true;
+    this.emit('replaySaved', ok);
+  }
+  playReplay(id) {
+    const clip = this.replays.clips.get(id); if (!clip) return false;
+    this.mode = 'replay'; this.view.setArena(clip.arena);
+    this.view.setRoster(clip.players.map(([slot, fighter, name]) => ({ slot, fighter, name })), -1);
+    this.startClip(clip); this.playMusic(clip.arena); return true;
+  }
+  startClip(clip) {
+    this.replay = new ClipPlayer(clip); this.replayHold = 0;
+    this.view.clearMatchObjects(); this.view.cam.mode = 'game'; for (const f of this.view.fighters.values()) f.onEvent('spawn');
+  }
+  replayView(dt) {
+    const { view, events, done } = this.replay.step(dt);
+    for (const e of events) { try { this.view.handle(e, view); } catch (err) { console.error(err); } }
+    this.emit('replayTick', this.replay);
+    if (done && (this.replayHold += dt) > 1.4) this.startClip(this.replay.clip); // and again, until it is closed
+    return view;
+  }
 
   // ------------------------------------------------------------------ loop
   hiddenStep() {
@@ -233,6 +278,7 @@ export class Game {
     const now = performance.now(); const dt = Math.min(0.1, (now - this.last) / 1000); this.last = now;
     try {
       const evs = this.session.update(dt, () => ({ mx: 0, mz: 0, pulse: false, dash: this.input.dashCount, abil: this.input.abilCount, seq: ++this.input.seq, emote: this.input.emoteN * 8 + this.input.emoteId }));
+      const hv = this.session.view(); if (!this.session.paused) this.rec.frame(dt, hv, evs); this.lastPhase = hv?.phase; this.checkSave();
       // keep what happened while hidden: the round/match flow (results screen, podium, scores) replays on return
       for (const e of evs) if (BG_KEEP.has(e.type)) { if (e.type === 'roundStart') this.bgEvents.length = 0; this.bgEvents.push(e); }
       if (this.bgEvents.length > 400) this.bgEvents.splice(0, this.bgEvents.length - 400);
@@ -275,13 +321,15 @@ export class Game {
       const events = s.update(dt, () => this.input.sample(camYaw, this.aimAt));
       view = s.view();
       this.localPos = view?.players?.find((p) => p.slot === s.localSlot) || null;
+      if (!s.paused) this.rec.frame(dt, view, events); this.lastPhase = view?.phase; this.checkSave(); // before the events reach the screen: SAVE REPLAY needs the finished round
       if (this.bgEvents.length && !document.hidden) this.replayHidden();
       for (const e of events) { try { this.view.handle(e, view); } catch (err) { console.error(err); } }
       for (const e of events) this.musicCue(e, view);
       // last-resort safety: the match is over but the podium/results never appeared
       if (view?.phase === 'matchEnd' && !this.view.podium && view.phaseT > 1.5 && this.mendFixed !== s.world) { this.mendFixed = s.world; this.view.handle({ type: 'matchEnd', w: view.matchWinner }, view); }
       if (view) this.emit('hud', view);
-    } else {
+    } else if (this.mode === 'replay' && this.replay) view = this.replayView(dt);
+    else {
       view = this.idleView(dt);
     }
     // a quality step-down queued mid-fight lands during the countdown (or once out of the match)
