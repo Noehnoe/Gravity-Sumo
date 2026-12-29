@@ -12,14 +12,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sourceHash } from './build-arena.mjs';
+import { checkI18n } from './check-i18n.mjs';
+import { checkDemo } from './record-demo.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ORIGINAL_ROOT = process.env.GS_ORIGINAL_ROOT ? path.resolve(process.env.GS_ORIGINAL_ROOT) : root;
 const shots = path.join(root, 'test-results'); fs.mkdirSync(shots, { recursive: true });
-const results = []; let failed = 0;
+const results = { n: 0, push(line) { this.n++; console.log(`${line}  [${Math.round(performance.now() / 1000)}s]`); } }; let failed = 0; // printed as they come
 const ok = (name, detail = '') => { results.push(`PASS ${name}${detail ? ' - ' + detail : ''}`); };
 const bad = (name, detail) => { failed++; results.push(`FAIL ${name} - ${detail}`); };
-const step = async (name, fn) => { try { const d = await fn(); ok(name, d); } catch (e) { bad(name, (e && e.message || String(e)).split('\n')[0].slice(0, 300)); } };
+// node tools/test-arena.mjs --only "regex" runs just the matching checks while working; a release runs them all
+const only = process.argv.includes('--only') ? new RegExp(process.argv[process.argv.indexOf('--only') + 1], 'i') : null;
+const step = async (name, fn) => { if (only && !only.test(name)) return; try { const d = await fn(); ok(name, d); } catch (e) { bad(name, (e && e.message || String(e)).split('\n')[0].slice(0, 1600)); } };
 
 // ------------------------------------------------------------------ 1. package
 const A = path.join(root, 'arena');
@@ -45,6 +49,11 @@ await step('no dynamic src, inputs, forms, embeds or navigation', () => {
   if (hit.length) throw Error([...new Set(hit)].join(' | '));
 });
 await step('no remote URLs in page/css', () => { const t = fs.readFileSync(path.join(A, 'index.html'), 'utf8') + fs.readFileSync(path.join(A, 'style.css'), 'utf8'); const m = t.match(/(https?:)?\/\/[a-z0-9.-]+\.[a-z]{2,}[^\s"')]*/gi); if (m) throw Error(m.slice(0, 3).join(' ')); const html = fs.readFileSync(path.join(A, 'index.html'), 'utf8'); if (!/<link rel="stylesheet" href="style.css">/.test(html) || !/<script src="game.js"><\/script>\s*<\/body>/.test(html)) throw Error('entry layout'); if (/async|type="module"|rel="icon"|manifest|preconnect/.test(html)) throw Error('page has async/module/icon/manifest/preconnect'); });
+
+await step('languages: same messages in en, ru, ar, es; catalogue titles in the page', async () => {
+  const bad = checkI18n(); if (bad.length) throw Error(bad.slice(0, 4).join(', ')); const html = fs.readFileSync(path.join(A, 'index.html'), 'utf8'), head = html.slice(html.indexOf('<head>'));
+  for (const l of ['en', 'ru', 'ar']) { const m = head.match(new RegExp(`<meta name="iu:title:${l}" content="([^"]{2,54})">`)); if (!m) throw Error('iu:title:' + l); }
+});
 
 // fully inlined copy for the offline launch check
 function inlined() {
@@ -72,7 +81,7 @@ const browser = await chromium.launch({ args: ['--use-angle=d3d11', '--enable-gp
 // ------------------------------------------------------------------ 2. checkLaunch (IU guide v1, verbatim logic)
 async function checkLaunch(browser, html, touch) {
   const viewport = touch ? { width: 390, height: 844 } : { width: 1280, height: 720 };
-  const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, offline: true, serviceWorkers: 'block' });
+  const ctx = await browser.newContext({ locale: 'en-US', viewport, hasTouch: touch, isMobile: touch, offline: true, serviceWorkers: 'block' });
   try {
     const page = await ctx.newPage(), issues = [];
     page.setDefaultTimeout(5000);
@@ -157,7 +166,7 @@ async function checkParity(original, arena) {
 // identical settings in both (fresh profile, fixed choices) and a renderer check of the scene
 const SETTINGS = { name: 'NEBULA42', fighter: 'orbit', quality: 'high', shake: true, rounds: 3, botLevel: 'normal', lastArena: 'moon', seenHelp: true, musicTheme: 'christmas', casualMusic: true };
 async function open(base, vp, touch) {
-  const ctx = await browser.newContext({ viewport: vp, hasTouch: touch, isMobile: touch, serviceWorkers: 'block' });
+  const ctx = await browser.newContext({ locale: 'en-US', viewport: vp, hasTouch: touch, isMobile: touch, serviceWorkers: 'block' });
   await ctx.addInitScript((s) => { try { localStorage.setItem('gravsumo.settings.v1', JSON.stringify(s)); } catch {} globalThis.__GS_TEST_SETTINGS = s; }, SETTINGS);
   const page = await ctx.newPage(); const errs = [];
   page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 200)); });
@@ -179,14 +188,15 @@ const scenes = [
   ['pause', async (p) => { await p.keyboard.press('Escape'); await p.waitForTimeout(700); }],
 ];
 for (const [vpName, vp, touch] of [['desktop', { width: 1280, height: 720 }, false], ['phone', { width: 390, height: 844 }, true]]) {
+  if (only && !only.test('parity ' + vpName)) continue;
   const o = await open(orig.url, vp, touch), a = await open(arena.url, vp, touch);
   for (const [name, act] of scenes) {
     await step(`parity ${vpName} ${name}`, async () => {
       if (touch && name === 'pause') { for (const x of [o, a]) await x.page.evaluate(() => window.__gs.ui.openPause()); await o.page.waitForTimeout(600); }
       else { await act(o.page); await act(a.page); }
       // seeded scenes are not identical frame-for-frame (bots, particles), so freeze both briefly for the pair
-      await o.page.screenshot({ path: path.join(shots, `${vpName}-${name}-original.png`) });
-      await a.page.screenshot({ path: path.join(shots, `${vpName}-${name}-arena.png`) });
+      await o.page.screenshot({ path: path.join(shots, `${vpName}-${name}-original.png`), timeout: 150000 });
+      await a.page.screenshot({ path: path.join(shots, `${vpName}-${name}-arena.png`), timeout: 150000 });
       await checkParity(o.page, a.page);
       const ri = await renderInfo(o.page), ra = await renderInfo(a.page);
       if (ri !== ra) throw Error(`renderer differs: ${ri} vs ${ra}`);
@@ -234,9 +244,10 @@ await step('arena match: playtime flag, pause/resume, end, rematch', async () =>
 });
 
 // ------------------------------------------------------------------ 5. online over LOCAL SIMULATION of IU rooms
-const sim = fs.readFileSync(path.join(root, 'tools/iu-sim.js'), 'utf8');
+// two or three 3D pages at once: these check messages and saves, so they use the game's own Low graphics setting
+const sim = `{ const k = 'iusim:' + (globalThis.__IUSIM?.player || '') + ':gravsumo.settings.v1'; if (!localStorage.getItem(k)) localStorage.setItem(k, '{"quality":"low","seenHelp":true}'); }\n` + fs.readFileSync(path.join(root, 'tools/iu-sim.js'), 'utf8');
 await step('SIMULATED IU room: host + guest, input reaches host, disconnect', async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 720 } });
   try {
     const mk = async (player) => {
       const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
@@ -270,7 +281,7 @@ await step('SIMULATED IU room: host + guest, input reaches host, disconnect', as
   } finally { await ctx.close(); }
 });
 await step('SIMULATED IU replays: save after a round, clip and vote reach the other player, most votes on top, playback', async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 720 } });
   try {
     const mk = async (player) => {
       const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
@@ -302,8 +313,8 @@ await step('SIMULATED IU replays: save after a round, clip and vote reach the ot
     return '2 clips saved by the host, both reached the guest, the guest\'s vote put the older one on top for both';
   } finally { await ctx.close(); }
 });
-await step('SIMULATED IU public games: Search finds nobody, then joins a public lobby', async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+await step('SIMULATED IU public games: search, join, then back to private with everyone inside; lobby updates in place', async () => {
+  const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 720 } });
   try {
     const mk = async (player) => {
       const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
@@ -324,16 +335,57 @@ await step('SIMULATED IU public games: Search finds nobody, then joins a public 
     await host.waitForFunction(() => window.__gs.game.session.lobby.slots.filter((s) => s.kind === 'human').length === 2, null, { timeout: 15000 });
     await guest.waitForFunction(() => window.__gs.game.mode === 'lobby' && window.__gs.ui.screen === 'lobby', null, { timeout: 10000 });
     await host.waitForTimeout(300);
-    const locked = await host.evaluate(() => document.querySelector('[data-l="public"]')?.disabled);
+    // changing a fighter, arena or round count must not rebuild the lobby (that replayed every animation)
+    for (const p of [host, guest]) await p.evaluate(() => { for (const e of document.querySelectorAll('[data-scr="lobby"] .pcard, [data-scr="lobby"] .arena, [data-scr="lobby"] .seg, [data-scr="lobby"] .cta .btn, [data-scr="lobby"] .room-title')) e.__same = 1; });
+    await guest.evaluate(() => { for (let i = 0; i < 5; i++) window.__gs.ui.cycleFighter(1); });
+    await host.click('.arena[data-id="ice"]'); await host.click('.seg[data-n="3"]'); await host.click('[data-l="next"]'); await host.waitForTimeout(500);
+    const pick = await guest.evaluate(() => window.__gs.game.session.fighter);
+    for (const p of [host, guest]) {
+      const r = await p.evaluate(() => { const l = window.__gs.ui.lobby, L = document.querySelector('[data-scr="lobby"]'); return { fresh: [...L.querySelectorAll('.pcard, .arena, .seg, .cta .btn, .room-title')].filter((e) => !e.__same).length, sel: L.querySelector('.arena.sel')?.dataset.id, seg: L.querySelector('.seg.sel')?.textContent, f: l.slots[1].fighter, por: L.querySelectorAll('.pcard canvas')[1]?.dataset.por }; });
+      if (r.fresh || r.sel !== 'ice' || r.seg !== '3' || r.f !== pick || r.por !== pick) throw Error('lobby update: ' + JSON.stringify(r) + ' wanted ' + pick);
+    }
     await host.screenshot({ path: path.join(shots, 'sim-public-host-lobby.png') });
     if (header !== 'PUBLIC GAME') throw Error('host header: ' + header);
-    if (!locked) throw Error('public switch should lock once someone joined');
+    // public -> private with a guest inside: both move to a new private room, the guest keeps seat and fighter
+    await guest.evaluate(() => { const g = window.__gs.game; window.__errs = []; g.session.on('error', (m) => window.__errs.push(m)); });
+    await host.click('[data-l="public"]');
+    await host.waitForFunction(() => { const l = window.__gs.game.session.lobby; return !l.public && l.code?.length === 12 && l.slots[1].kind === 'human' && !l.slots[1].moving && l.slots[1].peer; }, null, { timeout: 25000 });
+    await guest.waitForFunction((c) => window.__gs.ui.lobby.code === c, await host.evaluate(() => window.__gs.game.session.lobby.code), { timeout: 8000 });
+    await guest.waitForTimeout(6000); // longer than every silence limit
+    const after = await guest.evaluate(() => ({ screen: window.__gs.ui.screen, f: window.__gs.ui.lobby.slots[1].fighter, slot: window.__gs.game.session.localSlot, errs: window.__errs }));
+    if (after.screen !== 'lobby' || after.f !== pick || after.slot !== 1 || after.errs.length) throw Error('after going private: ' + JSON.stringify(after));
+    await lone.click('[data-act="search"]');
+    await lone.waitForFunction(() => /No public games/.test(document.querySelector('.search-status')?.textContent || ''), null, { timeout: 15000 });
+    await host.evaluate(() => document.querySelector('[data-l="public"]').click()); if (await host.evaluate(() => window.__gs.game.session.lobby.public)) throw Error('went public with a guest inside');
+    await guest.evaluate(() => window.__gs.game.session.setReady(true)); await host.waitForTimeout(300); await host.evaluate(() => window.__gs.game.session.start());
+    await guest.waitForFunction(() => window.__gs.game.mode === 'match', null, { timeout: 10000 });
     for (const p of [lone, host, guest]) if (p.errs.length) throw Error(p.errs[0]);
-    return 'nobody hosting -> "No public games"; alice goes public, bob taps Search and lands in her lobby; switch locks';
+    return 'nobody hosting -> "No public games"; alice goes public, bob joins; changes keep the page still; private again with bob in his seat, hidden from search, match starts';
   } finally { await ctx.close(); }
 });
+await step('touch buttons or ability cards, never both (touchscreen laptop, phone)', async () => {
+  const out = [];
+  for (const [kind, opt] of [['laptop', { viewport: { width: 1280, height: 720 } }], ['phone', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }]]) {
+    const ctx = await browser.newContext({ locale: 'en-US', ...opt });
+    try {
+      const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+      if (kind === 'laptop') await p.addInitScript(() => { Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 10 }); window.ontouchstart = null; }); // what a Windows laptop with a touchscreen reports
+      await p.goto(arena.url + '/index.html'); await p.waitForFunction(() => window.__gs?.ui);
+      await p.evaluate(() => { window.__gs.game.practice('orbit'); window.__gs.ui.show('lobby'); window.__gs.game.session.start(); });
+      await p.waitForFunction(() => window.__gs.game.session.world?.phase === 'play' && window.__gs.ui.screen === 'hud', null, { timeout: 20000 });
+      const see = async (want, when) => { await p.waitForTimeout(300); const r = await p.evaluate(() => ({ b: document.querySelector('.tc-pulse').checkVisibility({ opacityProperty: true, visibilityProperty: true }), c: document.querySelector('.abil').checkVisibility() })); if (r.b === r.c || (r.b ? 'touch' : 'cards') !== want) throw Error(`${kind} ${when}: buttons ${r.b}, cards ${r.c}`); };
+      const act = (type, o) => p.evaluate(([t, x]) => { (document.querySelector('.scr-hud') || document.body).dispatchEvent(t === 'keydown' ? new KeyboardEvent(t, { bubbles: true, ...x }) : new PointerEvent(t, { bubbles: true, ...x })); }, [type, o]);
+      await see(kind === 'phone' ? 'touch' : 'cards', 'at the start');
+      await p.screenshot({ path: path.join(shots, `controls-${kind}.png`) });
+      await act('pointerdown', { pointerType: 'touch', pointerId: 77 }); await see('touch', 'after touching');
+      await act('keydown', { code: 'KeyW', key: 'w' }); await see('cards', 'after a key');
+      if (errs.length) throw Error(errs[0]); out.push(kind);
+    } finally { await ctx.close(); }
+  }
+  return out.join(' + ') + ': starts right, follows touch and keyboard';
+});
 await step('SIMULATED IU storage: settings are per player', async () => {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 720 } });
   try {
     const mk = async (player) => { const p = await ctx.newPage(); await p.addInitScript((pl) => { globalThis.__IUSIM = { player: pl }; }, player); await p.addInitScript(sim); await p.goto(arena.url + '/index.html'); await p.waitForFunction(() => window.__gs?.ui); return p; };
     const a1 = await mk('carol');
@@ -351,7 +403,85 @@ await step('SIMULATED IU storage: settings are per player', async () => {
   } finally { await ctx.close(); }
 });
 
+// two accounts in one room. Every message between them gets its names replaced by "FORGED" on the way:
+// what players see must come from the room's own list, by seat, never from messages
+await step('SIMULATED IU names: two accounts, forged messages, old save, rename and relaunch, no name', async () => {
+  const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 720 } });
+  try {
+    const errs = [], mk = async (player, name, save) => {
+      const p = await ctx.newPage(); p.on('pageerror', (e) => errs.push(e.message));
+      await p.addInitScript(([player, name, save]) => {
+        globalThis.__IUSIM = { player, name };
+        if (save) localStorage.setItem(`iusim:${player}:gravsumo.settings.v1`, JSON.stringify(save));
+        const post = BroadcastChannel.prototype.postMessage, forge = (o) => { if (o && typeof o === 'object') for (const k in o) { if (k === 'name') { o[k] = 'FORGED'; globalThis.__forged = (globalThis.__forged || 0) + 1; } else forge(o[k]); } return o; };
+        BroadcastChannel.prototype.postMessage = function (m) { if ((m.k === 'data' || m.k === 'msg') && m.d) { let d = m.d; try { d = JSON.parse(d); if (d.t === 'hello') d.name = 'x'; d = JSON.stringify(forge(d)); } catch { /* not a message with names */ } m = { ...m, d }; } return post.call(this, m); };
+      }, [player, name, save]);
+      await p.addInitScript(sim); await p.goto(arena.url + '/index.html'); await p.waitForFunction(() => window.__gs?.ui); return p;
+    };
+    const text = (p, sel) => p.evaluate((q) => document.querySelector(q)?.textContent || '', sel), HOST = '<i>Max</i>', GUEST = 'Звезда 7';
+    const need = (what, t, ...names) => { for (const n of names) if (!t.includes(n)) throw Error(`${what}: "${n}" missing in "${t.slice(0, 160)}"`); if (/FORGED|OldName|undefined/.test(t)) throw Error(`${what}: wrong name in "${t.slice(0, 160)}"`); };
+    const host = await mk('u1', HOST), guest = await mk('u2', GUEST, { name: 'OldName', seenHelp: true, quality: 'low', fighter: 'zip', rounds: 7, botLevel: 'hard' });
+    need('title', await text(guest, '.name-chip'), GUEST);
+    const kept = await guest.evaluate(() => { const s = window.__gs.settings; return [s.fighter, s.rounds, s.botLevel].join(); }); if (kept !== 'zip,7,hard') throw Error('old settings lost: ' + kept);
+    await guest.click('.name-chip'); await guest.waitForTimeout(300);
+    if (await guest.evaluate(() => !!document.querySelector('.modal-name, [data-act="dice"]'))) throw Error('renaming is possible in Arena');
+    await host.click('[data-act="host"]'); await host.waitForFunction(() => window.__gs.game.session?.lobby?.code?.length === 12, null, { timeout: 10000 });
+    await guest.evaluate((c) => { window.__gs.ui.prefillJoin(c); window.__gs.ui.doJoin(); }, await host.evaluate(() => window.__gs.game.session.lobby.code));
+    await guest.waitForFunction(() => window.__gs.game.mode === 'lobby', null, { timeout: 12000 }); await host.waitForTimeout(900);
+    for (const [w, p] of [['host', host], ['guest', guest]]) need(w + ' lobby ' + await p.evaluate(() => JSON.stringify(window.__gs.game.session.lobby.slots.slice(0, 2)) + JSON.stringify([...(window.__gs.game.session.seats || [])])), (await text(p, '[data-scr="lobby"]')).replace(/\s+/g, ' '), HOST, GUEST);
+    await host.evaluate(() => { window.__gs.game.session.lobby.rounds = 1; }); await guest.evaluate(() => window.__gs.game.session.setReady(true)); await host.waitForTimeout(300); await host.bringToFront();
+    await host.evaluate(() => window.__gs.game.session.start());
+    await host.waitForFunction(() => window.__gs.game.session.world?.phase === 'play', null, { timeout: 20000 });
+    for (const [w, p] of [['host', host], ['guest', guest]]) { await p.bringToFront(); await p.waitForFunction(() => window.__gs.ui.screen === 'hud' && document.querySelectorAll('[data-scr="hud"] .cp-name').length === 2, null, { timeout: 15000 }); need(w + ' match', await p.evaluate(() => [...document.querySelectorAll('[data-scr="hud"] .cp-name')].map((e) => e.textContent).join(' | ')), HOST, GUEST); }
+    await host.evaluate(() => { const w = window.__gs.game.session.world; for (const p of w.players) if (p.slot) p.x = 40; });
+    for (const p of [host, guest]) { await p.bringToFront(); await p.waitForSelector('.results.on', { timeout: 20000 }); await p.waitForTimeout(300); need('results', await text(p, '.results'), HOST, GUEST); }
+    await guest.screenshot({ path: path.join(shots, 'sim-names-results.png') });
+    if (!await host.evaluate(() => globalThis.__forged)) throw Error('the test forged nothing');
+    await guest.close(); const again = await mk('u2', 'Nova Fan'); need('after a rename', await text(again, '.name-chip'), 'Nova Fan');
+    if (await again.evaluate(() => window.__gs.settings.fighter) !== 'zip') throw Error('settings lost after the rename');
+    const none = await mk('u3', ''); need('no name', await text(none, '.name-chip'), 'Player');
+    if (errs.length) throw Error(errs[0]);
+    return 'both see both profile names in lobby, match and results; forged and saved names ignored; settings kept; new name after relaunch; "Player" without one';
+  } finally { await ctx.close(); }
+});
+for (const [vpName, viewport, touch] of [['desktop', { width: 1280, height: 720 }, false], ['phone', { width: 390, height: 844 }, true]]) await step(`SIMULATED IU languages ${vpName}: start in the site's language, switch on every screen, relaunch, Auto`, async () => {
+  const ctx = await browser.newContext({ locale: 'en-US', viewport, hasTouch: touch, isMobile: touch });
+  try {
+    const errs = [], mk = async (language) => { const p = await ctx.newPage(); p.on('pageerror', (e) => errs.push(e.message)); await p.addInitScript((l) => { globalThis.__IUSIM = { player: 'lina', name: 'Lina', language: l }; const k = 'iusim:lina:gravsumo.settings.v1'; if (!localStorage.getItem(k)) localStorage.setItem(k, '{"quality":"high","seenHelp":true}'); }, language); await p.addInitScript(sim); await p.goto(arena.url + '/index.html'); await p.waitForFunction(() => window.__gs?.ui); return p; };
+    const p = await mk('es'), lang = (q) => q.evaluate(() => document.documentElement.lang + '/' + document.documentElement.dir);
+    if (await lang(p) !== 'es/ltr') throw Error('first start: ' + await lang(p));
+    const saves = () => p.evaluate(() => { const o = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (!k.includes('.lang.')) o[k] = localStorage.getItem(k); } return JSON.stringify(o); });
+    const all = async (where) => {
+      const before = await saves(), seen = {};
+      for (const code of ['en', 'es', 'ru', 'ar']) {
+        await p.evaluate((c) => globalThis.IUArenaTest.setLanguage(c), code); await p.waitForTimeout(250);
+        const r = await p.evaluate(() => ({ l: document.documentElement.lang + '/' + document.documentElement.dir, wide: document.documentElement.scrollWidth > innerWidth + 5, t: [...new Set([...document.querySelectorAll('[data-iu-i18n]')].filter((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map((e) => e.innerText.trim()).filter(Boolean))] }));
+        if (r.l !== code + (code === 'ar' ? '/rtl' : '/ltr')) throw Error(`${where} ${code}: ${r.l}`); if (r.t.length < 2) throw Error(`${where} ${code}: only ${r.t.length} marked labels`); if (r.wide) throw Error(`${where} ${code}: wider than the screen`);
+        seen[code] = r.t; await p.screenshot({ path: path.join(shots, `lang-${vpName}-${where}-${code}.png`) });
+      }
+      for (const [a, b] of [['en', 'es'], ['en', 'ru'], ['en', 'ar'], ['ru', 'ar'], ['es', 'ru']]) if (seen[a].filter((x) => !seen[b].includes(x)).length < 2) throw Error(`${where}: ${a} and ${b} look the same`);
+      if (await saves() !== before) throw Error(where + ': a save changed: ' + before.slice(0, 700) + ' -> ' + (await saves()).slice(0, 700));
+    };
+    await all('title'); await p.evaluate(() => window.__gs.ui.closeModals());
+    await p.evaluate(() => { window.__gs.game.practice('orbit'); window.__gs.ui.show('lobby'); const s = window.__gs.game.session; s.lobby.rounds = 1; s.start(); });
+    await p.waitForFunction(() => window.__gs.game.session.world?.phase === 'play', null, { timeout: 20000 });
+    const w0 = await p.evaluate(() => { window.__w = window.__gs.game.session.world; return window.__w.round; });
+    await all('pause'); if (await p.evaluate(() => window.__w !== window.__gs.game.session.world || !window.__gs.game.session.paused)) throw Error('the match was restarted');
+    await p.evaluate(() => { window.__gs.ui.closeModals(); }); await p.waitForTimeout(400);
+    await p.evaluate(() => { for (const q of window.__w.players) if (q.slot) q.x = 40; });
+    await p.waitForSelector('.results.on', { timeout: 25000 }); await p.waitForTimeout(600); await p.screenshot({ path: path.join(shots, `lang-${vpName}-results-ar.png`) });
+    if (!/[\u0600-\u06ff]/.test(await p.evaluate(() => document.querySelector('.results').innerText))) throw Error('results not in Arabic');
+    if (await p.evaluate(() => document.querySelector('.tc-pulse').checkVisibility({ opacityProperty: true, visibilityProperty: true }))) throw Error('touch buttons on top of the results');
+    await p.close(); const q = await mk('es'); if (await lang(q) !== 'ar/rtl') throw Error('choice lost after relaunch: ' + await lang(q));
+    await q.evaluate(() => globalThis.IUArenaTest.setLanguage('auto')); if (await lang(q) !== 'es/ltr' || await q.evaluate(() => localStorage.getItem('iusim:lina:gravsumo.lang.v1'))) throw Error('Auto did not go back to the site language');
+    if (errs.length) throw Error(errs[0]);
+    return `starts in es, 4 languages on title and pause (round ${w0} goes on), results in ar, choice kept after relaunch, Auto returns to es`;
+  } finally { await ctx.close(); }
+});
+await step('recording mode stays off in normal play', async () => { const { ctx, page } = await open(arena.url, { width: 1280, height: 720 }, false); try { if (await page.evaluate(() => 'IUArenaDemo' in globalThis || !/native code/.test(Function.prototype.toString.call(Math.random)))) throw Error('recording code active'); } finally { await ctx.close(); } });
+for (const [i, tags] of ['arrive|push|rush', 'beam|quake|meteor', 'hole|death|swap|champion'].entries()) await step(`recording mode, two recordings identical, part ${i + 1}`, () => checkDemo(browser, new RegExp(tags)));
+
 await browser.close(); orig.srv.close(); arena.srv.close();
-console.log(results.join('\n'));
-console.log(failed ? `\n${failed} check(s) FAILED` : '\nall checks passed');
+console.log(`${results.n} checks run`);
+console.log(failed ? `\n${failed} check(s) FAILED` : `\n${only ? 'selected' : 'all'} checks passed`);
 process.exit(failed ? 1 : 0);

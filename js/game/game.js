@@ -1,4 +1,5 @@
 // Top-level game controller: owns renderer/view/input/audio, the active session and the main loop.
+import { t } from '../core/i18n.js';
 import { ARENA } from '../core/env.js';
 import { Renderer, QUALITY_ORDER } from '../render/renderer.js';
 import { GameView } from '../render/gameView.js';
@@ -109,7 +110,7 @@ export class Game {
     const ids = Object.keys(MUSIC_STYLES).filter((k) => k !== not);
     return ids[Math.floor(Math.random() * ids.length)];
   }
-  announceStyle() { const l = MUSIC_STYLES[this.randomStyle]?.label; if (l) this.emit('toast', `🎲 Music: ${l}`); }
+  announceStyle() { const st = this.randomStyle; if (MUSIC_STYLES[st]) this.emit('toast', { k: 'mus.now', p: { name: () => `${MUSIC_STYLES[st].icon} ${t('mus.' + st)}`.trim() } }); }
   // Start a scene's music. With the Random style a new style is rolled whenever the scene changes
   // (title, lobby, a new match); inside a match every track keeps that match's style.
   playMusic(base) {
@@ -203,6 +204,7 @@ export class Game {
     s.on('status', (st) => this.emit('status', st));
     s.on('toast', (t) => this.emit('toast', t));
     s.on('ping', (r) => this.emit('ping', r));
+    s.on('nudge', () => this.hiddenStep()); // guests' messages keep a hidden host going, even with the sound off
   }
 
   previewLobby(l) {

@@ -1,7 +1,7 @@
 // Arena definitions: gameplay shape + visual theme.
 export const ARENAS = [
   {
-    id: 'moon', name: 'MOON CLASSIC', desc: 'A cratered moon. Pure sumo.',
+    id: 'moon',
     shape: 'disc', radius: 11, minRadius: 0.62, sdRadius: 0.38,
     friction: 3.2, accelMul: 1, rotation: 0,
     theme: {
@@ -11,7 +11,7 @@ export const ARENAS = [
     },
   },
   {
-    id: 'ice', name: 'ICE COMET', desc: 'Frictionless frost. Momentum is everything.',
+    id: 'ice',
     shape: 'disc', radius: 11.5, minRadius: 0.6, sdRadius: 0.38,
     friction: 0.75, accelMul: 0.55, rotation: 0,
     theme: {
@@ -21,7 +21,7 @@ export const ARENAS = [
     },
   },
   {
-    id: 'twin', name: 'TWIN MOONS', desc: 'Two moons, one bridge. Not for long.',
+    id: 'twin',
     shape: 'twin', radius: 6.2, offset: 7.1, bridgeWidth: 2.4, bridgeBreak: 22, minRadius: 0.68, sdRadius: 0.5,
     friction: 3.2, accelMul: 1, rotation: 0,
     theme: {
@@ -31,7 +31,7 @@ export const ARENAS = [
     },
   },
   {
-    id: 'asteroid', name: 'ASTEROID ALLEY', desc: 'A spinning rock in a meteor shower.',
+    id: 'asteroid',
     shape: 'disc', radius: 11.5, minRadius: 0.62, sdRadius: 0.4,
     friction: 3.0, accelMul: 1, rotation: 0.16, asteroids: true,
     theme: {

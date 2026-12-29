@@ -3,10 +3,13 @@
 import { ARENAS, ARENA_INDEX } from '../data/arenas.js';
 import { makePlayer, stepMotion, NET_FIELDS, NET_FLAGS } from '../sim/player.js';
 import { INTRO_TIME, DT, castEvent, LOCAL_CAST } from '../sim/world.js';
-import { decodeSnapshot } from './protocol.js';
+import { decodeSnapshot, SNAP_EVERY } from './protocol.js';
 import { lerp, wrapAngle } from '../core/util.js';
 
-const DELAY = 75;          // ms of interpolation buffer
+const STEP = SNAP_EVERY * DT * 1000; // ms between snapshots
+// How far behind the host we show the others: just enough to cover how unevenly snapshots arrive right now.
+// A steady connection gets a short delay, a shaky one a longer delay instead of stops and jumps.
+const MIN_DELAY = STEP * 1.3 + 8, MAX_DELAY = 300;
 const MAX_PENDING = 120;
 
 export class ClientSync {
@@ -14,6 +17,7 @@ export class ClientSync {
     this.cfg = cfg; this.localSlot = localSlot;
     this.A = ARENAS[ARENA_INDEX[cfg.arena] ?? 0];
     this.buf = []; this.playT = null; this.latest = null;
+    this.base = null; this.jitter = STEP * 0.6; // fastest trip seen lately (clock offset included), and how much later others came
     this.lastEv = -1;        // highest event id already played (events can repeat across snapshots)
     this.pending = [];       // unacked local inputs
     const me = cfg.players.find((p) => p.slot === localSlot);
@@ -29,7 +33,12 @@ export class ClientSync {
     this.latest = s;
     this.buf.push(s);
     if (this.buf.length > 40) this.buf.shift();
-    if (this.playT === null) this.playT = s.tm - DELAY;
+    const trip = performance.now() - s.tm;
+    this.base = this.base === null ? trip : Math.min(this.base + 1, trip);
+    const late = trip - this.base;
+    if (late > 1500) { this.base = trip; this.jitter = STEP; } // a real break (host asleep), not a shaky line
+    else this.jitter = Math.max(late, this.jitter * 0.985);
+    if (this.playT === null) this.playT = s.tm - MIN_DELAY;
     this.reconcile();
   }
 
@@ -92,7 +101,7 @@ export class ClientSync {
   // advance the playout clock and build a render state; returns {view, events}
   frame(dt) {
     if (!this.latest) return { view: null, events: [] };
-    const target = this.latest.tm - DELAY;
+    const target = performance.now() - this.base - Math.min(MAX_DELAY, this.jitter + MIN_DELAY);
     this.playT += dt * 1000;
     const drift = target - this.playT;
     if (Math.abs(drift) > 250) this.playT = target; else this.playT += drift * Math.min(1, dt * 2);

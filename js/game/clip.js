@@ -4,6 +4,8 @@
 import { FIGHTERS } from '../data/fighters.js';
 import { ARENAS } from '../data/arenas.js';
 import { POWERUPS } from '../sim/world.js';
+import { ARENA } from '../core/env.js';
+import { t, pname } from '../core/i18n.js';
 
 const FPS = 15, SECONDS = 11, TAIL = 1.7; // a clip: up to 11 s of the round plus the moment after it
 const STATES = ['alive', 'falling', 'out'], KINDS = ['meteor', 'spore', 'ring'];
@@ -57,20 +59,21 @@ export class ClipRecorder {
       pt = t; pA = A; pP = P; pX = x; return out;
     });
     const e = c.e.filter((q) => q[0] * 100 >= from).map(([t, q]) => [r2(t - from / 100), q]);
-    return { v: 1, ...meta, arena: this.cfg.arena, round: c.round, w: c.winner, end: r2(c.end - from / 100), players: this.cfg.players.map((p) => [p.slot, p.fighter, p.name]), f, e };
+    return { v: 1, ...meta, arena: this.cfg.arena, round: c.round, w: c.winner, end: r2(c.end - from / 100), players: this.cfg.players.map((p) => [p.slot, p.fighter, ARENA && !/^Bot [1-4]$/.test(p.name) ? '' : p.name]), f, e };
   }
 }
 
-// What happens in a clip, in a few words. nameOf(slot) -> name
+// What happens in a clip, in a few words. In IU Arena clips carry no nicknames: the fighters' names are used.
+export const clipName = (p) => (p ? (ARENA ? FIGHTERS.find((f) => f.id === p[1]).name : pname(p[2])) : '?');
 export function clipTitle(c) {
-  const name = (s) => c.players.find((p) => p[0] === s)?.[2] || '?';
+  const name = (s) => clipName(c.players.find((p) => p[0] === s));
   const kos = c.e.filter(([, e]) => e.type === 'ko'), last = kos[kos.length - 1]?.[1];
   const mine = kos.filter(([, e]) => e.by === c.w && e.s !== c.w).length;
-  if (c.w < 0) return 'Double knockout!';
-  if (mine >= 3) return `${name(c.w)} knocks out everyone`;
-  if (mine === 2) return `${name(c.w)}: double K.O.`;
-  if (last && last.by === c.w && last.s !== c.w) return `${name(c.w)} knocks out ${name(last.s)}`;
-  return `${name(c.w)} survives round ${c.round}`;
+  if (c.w < 0) return t('clip.double');
+  if (mine >= 3) return t('clip.all', { a: name(c.w) });
+  if (mine === 2) return t('clip.two', { a: name(c.w) });
+  if (last && last.by === c.w && last.s !== c.w) return t('clip.one', { a: name(c.w), b: name(last.s) });
+  return t('clip.survive', { a: name(c.w), n: c.round });
 }
 
 // Clips can come from other devices: rebuild them from checked values only. cleanName(raw, fallback)
@@ -80,7 +83,7 @@ export function checkClip(c, cleanName) {
   if (!c || c.v !== 1 || !id(c.id) || !id(c.by) || !num(c.at, 1.6e12, 5e12) || !num(c.round, 0, 99) || !num(c.w, -1, 3) || !num(c.end, 0, 60)) return null;
   if (!ARENAS.some((a) => a.id === c.arena) || !Array.isArray(c.players) || c.players.length < 2 || c.players.length > 4) return null;
   const slots = new Set(), players = [];
-  for (const p of c.players) { if (!Array.isArray(p) || !num(p[0], 0, 3) || slots.has(p[0]) || !FIGHTERS.some((f) => f.id === p[1])) return null; slots.add(p[0]); players.push([p[0], p[1], /^Bot [1-4]$/.test(p[2]) ? p[2] : cleanName(p[2], `P${p[0] + 1}`)]); }
+  for (const p of c.players) { if (!Array.isArray(p) || !num(p[0], 0, 3) || slots.has(p[0]) || !FIGHTERS.some((f) => f.id === p[1])) return null; slots.add(p[0]); players.push([p[0], p[1], /^Bot [1-4]$/.test(p[2]) ? p[2] : cleanName(p[2], ARENA ? '' : `P${p[0] + 1}`)]); }
   const ints = (a, lo, hi, max = 1e7) => Array.isArray(a) && a.length >= lo && a.length <= hi && a.every((v) => Number.isInteger(v) && Math.abs(v) <= max);
   if (!Array.isArray(c.f) || c.f.length < 5 || c.f.length > 260 || !Array.isArray(c.e) || c.e.length > 900) return null;
   for (const q of c.f) {
@@ -93,7 +96,7 @@ export function checkClip(c, cleanName) {
     const o = { type: q[1].type }; for (const k of Object.keys(q[1]).slice(0, 14)) if (k !== 'type' && /^[a-z0-9]{1,6}$/i.test(k)) { const v = q[1][k]; if (num(v, -1000, 1000) || EV_TEXT.has(v)) o[k] = v; }
     e.push([q[0], o]);
   }
-  return { v: 1, id: c.id, by: c.by, name: cleanName(c.name, 'PLAYER'), at: c.at, arena: c.arena, round: c.round | 0, w: c.w, end: c.end, players, f: c.f, e };
+  return { v: 1, id: c.id, by: c.by, name: cleanName(c.name, ARENA ? '' : 'PLAYER'), at: c.at, arena: c.arena, round: c.round | 0, w: c.w, end: c.end, players, f: c.f, e };
 }
 
 export class ClipPlayer {

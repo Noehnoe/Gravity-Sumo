@@ -1,4 +1,5 @@
 // Entry point: boot the renderer + game, build portraits and UI, honour invite links.
+import { RECORDING } from './demo/seed.js'; // must stay first: it seeds the random numbers while IU Arena records
 import { ARENA } from './core/env.js';
 import * as THREE from 'three';
 import { Game } from './game/game.js';
@@ -6,6 +7,8 @@ import { UI } from './ui/ui.js';
 import { renderPortraits } from './render/portraits.js';
 import { Audio } from './audio/audio.js';
 import { settings } from './core/settings.js';
+import { startDemo } from './demo/demo.js';
+import { t, langOptions, bindLangMenus } from './core/i18n.js';
 
 // Gravity Sumo is a 3D game and needs WebGL 2. Without it the page must not crash: it explains what is
 // missing, keeps a working "Try again" (starts the game as soon as 3D works, e.g. after turning hardware
@@ -17,19 +20,19 @@ function noWebGL() {
   let tips = false;
   const draw = () => {
     b.innerHTML = `<div class="boot-logo">GRAVITY<span>SUMO</span></div>
-      <div class="nogl"><p class="nogl-msg">This browser can't start 3D graphics (WebGL&nbsp;2), and Gravity Sumo is a 3D game.</p>
-      <button class="btn primary nogl-retry" data-iu-start>TRY AGAIN</button>
-      <ul class="nogl-tips"${tips ? '' : ' hidden'}><li>Turn on <b>hardware acceleration</b> in your browser settings, then tap Try again.</li>
-        <li>Update your browser: the latest Chrome, Edge, Firefox or Safari all work.</li>
-        <li>On a school computer, ask an adult whether 3D graphics are switched off.</li></ul></div>`;
+      <div class="nogl"><p class="nogl-msg">${t('gl.msg')}</p>
+      <button class="btn primary nogl-retry" data-iu-start data-iu-i18n>${t('gl.retry')}</button>
+      <label class="nogl-lang"><span data-iu-i18n>${t('lang')}</span> <select class="lang-sel" aria-label="${t('lang')}">${langOptions()}</select></label>
+      <ul class="nogl-tips"${tips ? '' : ' hidden'}><li>${t('gl.tip1')}</li><li>${t('gl.tip2')}</li><li>${t('gl.tip3')}</li></ul></div>`;
     b.querySelector('.nogl-retry').addEventListener('click', () => { if (hasWebGL2()) { b.innerHTML = ''; boot(); } else { tips = true; draw(); } });
+    paint?.();
   };
-  draw();
+  let paint = null; draw(); paint = bindLangMenus(b, draw);
   document.documentElement.dataset.iuPlaying = 'false';
-  globalThis.IUArenaTest = { state: () => (hasWebGL2() && !b.querySelector('.nogl') ? 'booted' : tips ? 'nowebgl|tips' : 'nowebgl') };
+  globalThis.IUArenaTest = { state: () => (hasWebGL2() && !b.querySelector('.nogl') ? 'booted' : tips ? 'nowebgl|tips' : 'nowebgl'), async setLanguage(code) { const s = b.querySelector('.lang-sel'); s.value = code; s.dispatchEvent(new Event('change', { bubbles: true })); } };
 }
 
-if (hasWebGL2()) boot(); else noWebGL();
+if (RECORDING) startDemo(); else if (hasWebGL2()) boot(); else noWebGL();
 
 function boot() {
 // fighter portraits (a second small WebGL renderer) are drawn just after the page has loaded
@@ -51,7 +54,7 @@ const code = params.get('join');
 if (code) ui.prefillJoin(code);
 if (params.has('practice')) { ui.go('practice'); }
 
-game.on('crash', (e) => ui.toast('Something went wrong: ' + (e?.message || e), '#ff6b8a'));
+game.on('crash', () => ui.toast('crash', '#ff6b8a')); // details are in the console
 if (document.readyState === 'complete') setTimeout(() => ui.warm(), 60); else addEventListener('load', () => setTimeout(() => ui.warm(), 60), { once: true });
 document.getElementById('boot')?.classList.add('gone');
 setTimeout(() => document.getElementById('boot')?.remove(), 700);
@@ -60,6 +63,7 @@ document.documentElement.dataset.iuPlaying = 'false';
 
 // IU Arena test hooks: observe real game state only (screen + match phase); never drive or fake it.
 globalThis.IUArenaTest = {
+  setLanguage: (code) => ui.setLanguage(code),
   state() {
     const s = game.session, v = game.mode === 'match' ? s?.view?.() : null;
     return [ui.screen || 'boot', game.mode, v ? v.phase + ':r' + v.round : (s?.lobby ? 'slots' + s.lobby.slots.filter((x) => x.kind !== 'empty').length : '-')].join('|');

@@ -35,14 +35,14 @@ function loadPeerJS() {
   }));
 }
 
-function friendlyError(err) {
+function friendlyError(err) { // -> message key (js/i18n)
   const t = err?.type || '';
-  if (t === 'peer-unavailable') return 'No game found with that code. Check the code and that the host is still in the lobby.';
-  if (t === 'unavailable-id') return 'That room code is taken. Trying another…';
-  if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') return 'Can\'t reach the matchmaking server. Check your internet connection.';
-  if (t === 'browser-incompatible') return 'This browser does not support WebRTC multiplayer.';
-  if (t === 'webrtc') return 'Connection failed. Make sure both devices are on the same Wi-Fi.';
-  return err?.message || 'Network error';
+  if (t === 'peer-unavailable') return 'net.noGame';
+  if (t === 'unavailable-id') return 'net.taken';
+  if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') return 'net.server';
+  if (t === 'browser-incompatible') return 'net.browser';
+  if (t === 'webrtc') return 'net.wifi';
+  return 'net.error';
 }
 
 export class NetHost {
@@ -57,7 +57,7 @@ export class NetHost {
   emit(ev, ...a) { this.handlers[ev]?.(...a); }
 
   open() {
-    if (!window.Peer) { loadPeerJS().then((ok) => { if (this.closed) return; if (ok) this.open(); else this.emit('error', 'Multiplayer library failed to load.'); }); return; }
+    if (!window.Peer) { loadPeerJS().then((ok) => { if (this.closed) return; if (ok) this.open(); else this.emit('error', 'net.lib'); }); return; }
     this.code = makeCode();
     const peer = new window.Peer(PREFIX + this.code, PEER_OPTS);
     this.peer = peer;
@@ -80,7 +80,7 @@ export class NetHost {
 
   rejoinBroker(peer) {
     if (this.closed || peer !== this.peer || this.retryT) return;
-    this.emit('warn', 'Matchmaking is offline for a moment. New players can join once it reconnects.');
+    this.emit('warn', 'net.matchmaking');
     const wait = Math.min(30000, 1500 * 2 ** Math.min(this.retry++ || 0, 5));
     this.retryT = setTimeout(() => {
       this.retryT = null;
@@ -127,7 +127,7 @@ export class NetHost {
       if (err.type === 'unavailable-id') { // slot taken by another public game: try the next one
         peer.destroy();
         if (++this.pubSlot < PUB_SLOTS) this.claimPub();
-        else { this.pubOn = false; this.emit('warn', 'Too many public games right now. Friends can still join with the code.'); this.emit('pubFull'); }
+        else { this.pubOn = false; this.emit('warn', 'net.manyPublic'); this.emit('pubFull'); }
         return;
       }
       if (BROKER_ERRORS.has(err.type)) { this.pubT = setTimeout(() => { if (peer === this.pubPeer && this.pubOn) { peer.destroy(); this.claimPub(); } }, 4000); }
@@ -151,11 +151,11 @@ export class NetClient {
   emit(ev, ...a) { this.handlers[ev]?.(...a); }
 
   connect(code) {
-    if (!window.Peer) { loadPeerJS().then((ok) => { if (this.closed) return; if (ok) this.connect(code); else this.emit('error', 'Multiplayer library failed to load.'); }); return; }
+    if (!window.Peer) { loadPeerJS().then((ok) => { if (this.closed) return; if (ok) this.connect(code); else this.emit('error', 'net.lib'); }); return; }
     const peer = new window.Peer(PEER_OPTS);
     this.peer = peer;
     let opened = false;
-    const timeout = setTimeout(() => { if (!opened) this.emit('error', 'Timed out connecting. Are both devices on the same Wi-Fi?'); }, 15000);
+    const timeout = setTimeout(() => { if (!opened) this.emit('error', 'net.timeout'); }, 15000);
     peer.on('open', () => {
       const conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
       this.conn = conn;
@@ -184,7 +184,7 @@ export class NetClient {
 // (each { code, host, fighter, players, max, arena, state }) after about 3.5 s.
 export function searchPublic() {
   return loadPeerJS().then((ok) => new Promise((resolve, reject) => {
-    if (!ok) { reject(new Error('Multiplayer library failed to load.')); return; }
+    if (!ok) { reject(new Error('net.lib')); return; }
     const found = new Map();
     const peer = new window.Peer(PEER_OPTS);
     let done = false;

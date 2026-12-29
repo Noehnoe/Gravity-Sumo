@@ -10,7 +10,12 @@
   - parity screenshots plus `checkParity` against the original
   - a real match
   - online play over the LOCAL SIMULATION in `tools/iu-sim.js`
+  While working, `node tools/test-arena.mjs --only "regex"` runs matching checks only; a release needs all of them.
   Commit `arena/` together with the source change. The test fails when `arena/` is stale.
 - Replays: `js/game/clip.js` (record, pack, check, play back) and `js/game/replays.js` (saved clips, votes, swapping over the room as `rv`/`rq`/`rc` messages, parts of at most 3500 characters; on IU Arena also through the public `sumo-replays` room, `IUReplayRoom` in `js/net/iuNet.js`). Outside Arena a second copy is kept in IndexedDB. A new sim event or player field that should show in replays must be added to `EVENTS`/`EV_TEXT`/`F` in clip.js.
+- Lobby HTML goes through `patch()` (`js/ui/patch.js`), never `innerHTML`: rebuilding it replays every animation. Touch buttons or ability cards follow `usingTouch()` (`js/core/util.js`), never both.
 - Macs: test with Playwright's WebKit too (no sound there on Windows). Safari needs `-webkit-backdrop-filter`, `appearance: none` on selects, and doesn't paint a parent's text gradient into positioned children.
-- IU Arena guide: https://iuarena.org/students/studio/guide/v1/en.md (checked: v1 ecd73cf1c009748b; its new demo/recording mode, `IUArenaDemo` + `IU-VIDEO.md`, is not built yet).
+- IU Arena guide: https://iuarena.org/students/studio/guide/v1/en.md (checked: v1 1148c628cdbf32c1).
+- Languages: every visible text goes through `js/core/i18n.js` and must exist in all four of `js/i18n/{en,ru,ar,es}.js`; update all four with every change and run `node tools/check-i18n.mjs`. Look at Arabic (right to left) and a phone screen too.
+- Names: on Arena only from IU (`IUArena.playerName`, and `room.players[].playerName` by seat id). Never trust a name in a message from another device, and never use a name as a key or as HTML.
+- Demo/recording mode: `js/demo/`. `seed.js` must stay the first import of `js/main.js`. Keep `IU-VIDEO.md` in step with the scenes; `npm run demo -- --check` proves two recordings are identical.

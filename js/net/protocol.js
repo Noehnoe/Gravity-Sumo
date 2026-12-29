@@ -2,9 +2,12 @@
 import { NET_FIELDS, NET_FLAGS } from '../sim/player.js';
 import { POWERUPS } from '../sim/world.js';
 
-export const PROTO = 2; // 2: six new fighters + ability objects (meteors, spores, rings)
+import { ARENA } from '../core/env.js';
+
+export const PROTO = 3; // 3: inputs may travel in bundles, snapshots carry their match's id; 2: six new fighters + ability objects (meteors, spores, rings)
 const OBJ_KINDS = ['meteor', 'spore', 'ring'];
-export const SNAP_EVERY = 2; // ticks per snapshot (60 Hz sim -> 30 Hz snapshots)
+// ticks per snapshot (60 Hz sim): 30 a second device to device, 20 through IU's rooms (the rate IU asks for)
+export const SNAP_EVERY = ARENA ? 3 : 2;
 const STATES = ['alive', 'falling', 'out'];
 const PHASES = ['intro', 'play', 'roundEnd', 'matchEnd'];
 const q = (v) => Math.round(v * 1000) / 1000;

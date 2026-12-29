@@ -1,12 +1,9 @@
+import { t } from './i18n.js';
 // Rebindable keyboard controls: every action has up to two keys (stored as KeyboardEvent.code values).
 // Left/right modifier keys count as one key (Shift, Control, Alt, Meta), so either side works.
 export const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
 
-export const KEY_ACTIONS = [
-  ['up', 'Move up'], ['down', 'Move down'], ['left', 'Move left'], ['right', 'Move right'],
-  ['pulse', 'Pulse'], ['dash', 'Dash'], ['abil', 'Ability'], ['aim', 'Aim (face the mouse)'],
-  ['emote1', 'Dance: Disco'], ['emote2', 'Dance: Floss'], ['emote3', 'Dance: Headspin'], ['emote4', 'Dance: Sumo stomp'],
-];
+export const KEY_ACTIONS = ['up', 'down', 'left', 'right', 'pulse', 'dash', 'abil', 'aim', 'emote1', 'emote2', 'emote3', 'emote4']; // names: act.* in js/i18n
 
 // On a Mac, Ctrl+arrows switches desktops, so aim defaults to R there.
 export function defaultKeys() {
@@ -25,7 +22,7 @@ export function sanitizeKeys(o) {
   const d = defaultKeys();
   if (!o || typeof o !== 'object') return d;
   const out = {}, used = new Set();
-  for (const [act] of KEY_ACTIONS) {
+  for (const act of KEY_ACTIONS) {
     const v = Array.isArray(o[act]) ? o[act] : d[act];
     out[act] = [0, 1].map((i) => {
       const c = typeof v[i] === 'string' && /^[A-Za-z0-9]{0,24}$/.test(v[i]) && v[i] !== 'Escape' ? normCode(v[i]) : '';
@@ -37,7 +34,7 @@ export function sanitizeKeys(o) {
 }
 
 const NAMED = {
-  Space: 'SPACE', Shift: 'SHIFT', Control: 'CTRL', Alt: IS_MAC ? 'OPT' : 'ALT', Meta: IS_MAC ? 'CMD' : 'WIN',
+  Shift: 'SHIFT', Control: 'CTRL', Alt: IS_MAC ? 'OPT' : 'ALT', Meta: IS_MAC ? 'CMD' : 'WIN',
   ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Enter: 'ENTER', Tab: 'TAB', Backspace: 'BKSP',
   CapsLock: 'CAPS', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';',
   Quote: "'", Comma: ',', Period: '.', Slash: '/', Backquote: '`', NumpadEnter: 'NUM ENTER', NumpadAdd: 'NUM +',
@@ -45,6 +42,7 @@ const NAMED = {
 };
 export function keyLabel(code) {
   if (!code) return '—';
+  if (code === 'Space') return t('key.space');
   if (NAMED[code]) return NAMED[code];
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);
   if (/^Digit\d$/.test(code)) return code.slice(5);

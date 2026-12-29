@@ -79,5 +79,17 @@ export function makeNoise3(seed = 1) {
 export function hexToRgb(hex) { return [(hex >> 16 & 255) / 255, (hex >> 8 & 255) / 255, (hex & 255) / 255]; }
 export function cssHex(hex) { return '#' + hex.toString(16).padStart(6, '0'); }
 
+// Is the player using touch right now? Phones and tablets start with it; a laptop with a touchscreen starts with
+// keyboard and mouse and only changes when the screen is really touched (and back on a key or the mouse).
+let touching = !!globalThis.matchMedia?.('(hover: none) and (pointer: coarse)').matches;
+const onTouch = [];
+export const usingTouch = () => touching;
+export const onTouchChange = (f) => { onTouch.push(f); f(touching); };
+const setTouching = (on) => { if (on !== touching) { touching = on; for (const f of onTouch) f(on); } };
+if (globalThis.document) {
+  const seen = (e) => { if (e.pointerType === 'touch') setTouching(true); else if (e.pointerType === 'mouse') setTouching(false); };
+  addEventListener('pointerdown', seen, true); addEventListener('pointermove', seen, { capture: true, passive: true });
+  addEventListener('keydown', (e) => { if (e.code && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '')) setTouching(false); }, true); // not a phone's on-screen keyboard
+}
 export const isTouchDevice = () => ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 export const isMobile = () => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (isTouchDevice() && Math.min(screen.width, screen.height) < 820);

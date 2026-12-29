@@ -627,14 +627,14 @@ export const SCORE = {
 // Music styles: each swaps the menu theme and the four arena tracks, and adds its own percussion
 // layer over every track (event tracks - lobby, match point, sudden death, podium - included).
 export const MUSIC_STYLES = {
-  original: { label: 'Original' },
-  christmas: { label: '🎄 Christmas', menu: 'xmas', lobby: 'xLobby', moon: 'xmasGod', twin: 'xmasGod', ice: 'xmasDeck', asteroid: 'xmasDeck' },
-  halloween: { label: '🎃 Halloween', menu: 'spooky', lobby: 'hLobby', moon: 'hRush', asteroid: 'hRush', ice: 'hReel', twin: 'hReel' },
-  easter: { label: '🐣 Easter', menu: 'eMenu', lobby: 'eLobby', moon: 'eHop', asteroid: 'eHop', ice: 'eGarden', twin: 'eGarden' },
-  summer: { label: '☀️ Summer', menu: 'sMenu', lobby: 'sLobby', moon: 'sSurf', ice: 'sSurf', twin: 'sTiki', asteroid: 'sTiki' },
-  autumn: { label: '🍂 Autumn', menu: 'aMenu', lobby: 'aLobby', moon: 'aReel', twin: 'aReel', ice: 'aStomp', asteroid: 'aStomp' },
-  lunar: { label: '🏮 Lunar New Year', menu: 'lMenu', lobby: 'lLobby', moon: 'lDragon', asteroid: 'lDragon', ice: 'lFire', twin: 'lFire' },
-  arcade: { label: '🕹️ Arcade', menu: 'cMenu', lobby: 'cLobby', moon: 'cBoss', asteroid: 'cBoss', ice: 'cTurbo', twin: 'cTurbo' },
+  original: { icon: '' },
+  christmas: { icon: '🎄', menu: 'xmas', lobby: 'xLobby', moon: 'xmasGod', twin: 'xmasGod', ice: 'xmasDeck', asteroid: 'xmasDeck' },
+  halloween: { icon: '🎃', menu: 'spooky', lobby: 'hLobby', moon: 'hRush', asteroid: 'hRush', ice: 'hReel', twin: 'hReel' },
+  easter: { icon: '🐣', menu: 'eMenu', lobby: 'eLobby', moon: 'eHop', asteroid: 'eHop', ice: 'eGarden', twin: 'eGarden' },
+  summer: { icon: '☀️', menu: 'sMenu', lobby: 'sLobby', moon: 'sSurf', ice: 'sSurf', twin: 'sTiki', asteroid: 'sTiki' },
+  autumn: { icon: '🍂', menu: 'aMenu', lobby: 'aLobby', moon: 'aReel', twin: 'aReel', ice: 'aStomp', asteroid: 'aStomp' },
+  lunar: { icon: '🏮', menu: 'lMenu', lobby: 'lLobby', moon: 'lDragon', asteroid: 'lDragon', ice: 'lFire', twin: 'lFire' },
+  arcade: { icon: '🕹️', menu: 'cMenu', lobby: 'cLobby', moon: 'cBoss', asteroid: 'cBoss', ice: 'cTurbo', twin: 'cTurbo' },
 };
 const NON_BATTLE = new Set(['menu', 'lobby', 'victory', 'defeat', ...Object.values(MUSIC_STYLES).flatMap((x) => [x.menu, x.lobby]).filter(Boolean)]);
 // every battle track, for Settings -> Match music (play one favourite in every match)
@@ -651,8 +651,7 @@ export const BATTLE_TRACKS = [
 // Settings -> Match music, grouped by style and named by where each track normally plays
 export const TRACK_GROUPS = Object.entries(MUSIC_STYLES).map(([st, x]) => {
   const fights = BATTLE_TRACKS.filter((t) => t[2] === st);
-  return { style: st, label: x.label, tracks: [[x.menu || 'menu', 'Menu'], [x.lobby || 'lobby', 'Lobby'],
-    ...fights.map(([id], i) => [id, fights.length > 1 ? `In-game ${i + 1}` : 'In-game'])] };
+  return { style: st, tracks: [[x.menu || 'menu', 'mus.menu'], [x.lobby || 'lobby', 'mus.lobby'], ...fights.map(([id], i) => [id, fights.length > 1 ? 'mus.gameN' : 'mus.game', i + 1])] };
 });
 // which style's percussion layer belongs to a track (a favourite track keeps its own colour)
 const TRACK_STYLE = Object.fromEntries([...BATTLE_TRACKS.map(([id, , st]) => [id, st]),
@@ -666,7 +665,7 @@ export class Music {
     // music style: replaces the menu theme and arena tracks, and layers its percussion over every track
     const style = MUSIC_STYLES[this.theme];
     if (name[0] === '=') name = name.slice(1); // '=id': this exact track (the player's favourite), no style mapping
-    else if (style?.[name] && name !== 'label') name = style[name];
+    else if (style?.[name] && name !== 'icon') name = style[name];
     const sc = SCORE[name] || SCORE.moon;
     const spb = sc.beats * 4;
     // flatten the form into a timeline of sections

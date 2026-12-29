@@ -1,3 +1,5 @@
+import { t } from '../core/i18n.js';
+const T = (key, tag, attrs = '') => `<${tag}${attrs} data-t="${key}">${t(key)}</${tag}>`, AL = (key) => `aria-label="${t(key)}" data-tl="${key}"`;
 // On-screen touch controls: floating joystick (left), PULSE (hold to charge) + DASH (right).
 export class TouchControls {
   constructor(root, input) {
@@ -6,11 +8,11 @@ export class TouchControls {
     root.innerHTML = `
       <div class="tc-zone"></div>
       <div class="tc-stick"><div class="tc-base"></div><div class="tc-knob"></div></div>
-      <div class="tc-hint">drag to move</div>
-      <button class="tc-btn tc-dash" aria-label="Dash"><span class="tc-ring"></span><b>DASH</b></button>
-      <button class="tc-btn tc-abil" aria-label="Ability"><span class="tc-ring"></span><b>★</b><small class="tc-an">ABILITY</small></button>
-      <button class="tc-btn tc-pulse" aria-label="Pulse"><span class="tc-ring"></span><span class="tc-charge"></span><b>PULSE</b><small>hold to charge</small></button>
-      <div class="tc-emo"><button class="tc-emo-open" aria-label="Dances">🕺</button><div class="tc-emo-list"><button data-e="1">Disco</button><button data-e="2">Floss</button><button data-e="3">Spin</button><button data-e="4">Stomp</button></div></div>`;
+      ${T('hud.drag', 'div', ' class="tc-hint"')}
+      <button class="tc-btn tc-dash" ${AL('hud.dash')}><span class="tc-ring"></span>${T('hud.dash', 'b')}</button>
+      <button class="tc-btn tc-abil" ${AL('hud.ability')}><span class="tc-ring"></span><b>★</b><small class="tc-an">${t('hud.ability')}</small></button>
+      <button class="tc-btn tc-pulse" ${AL('hud.pulse')}><span class="tc-ring"></span><span class="tc-charge"></span>${T('hud.pulse', 'b')}${T('hud.charge', 'small')}</button>
+      <div class="tc-emo"><button class="tc-emo-open" ${AL('hud.dances')}>🕺</button><div class="tc-emo-list">${[1, 2, 3, 4].map((i) => T('emo.' + i, 'button', ` data-e="${i}"`)).join('')}</div></div>`;
     this.zone = root.querySelector('.tc-zone');
     this.stickEl = root.querySelector('.tc-stick'); this.knob = root.querySelector('.tc-knob');
     this.pulseBtn = root.querySelector('.tc-pulse'); this.dashBtn = root.querySelector('.tc-dash');

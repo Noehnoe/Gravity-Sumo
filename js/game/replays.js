@@ -73,7 +73,7 @@ export class Replays {
   }
   voteList(id) { return [...(this.votes.get(id) || [])]; }
   add(clip) { const ok = this.put(clip); if (ok) { this.save(); this.changed(); this.announce([clip.id]); } return ok && this.clips.has(clip.id); }
-  meta(name) { this.refresh(); return { id: rid(14), by: this.me, name, at: Date.now() }; }
+  meta(name) { this.refresh(); return { id: rid(14), by: this.me, name: globalThis.__GS_ARENA__ ? '' : name, at: Date.now() }; }
   vote(id) { this.refresh(); if (!this.clips.has(id)) return; this.mergeVotes(id, [[this.me, this.voted(id) ? -Date.now() : Date.now()]]); this.save(); this.changed(); this.announce([id]); }
   remove(id) { this.gone.add(id); this.clips.delete(id); this.votes.delete(id); this.save(); this.changed(); }
 

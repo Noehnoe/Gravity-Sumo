@@ -2,12 +2,12 @@
 import * as THREE from 'three';
 import { FIGHTERS, FIGHTER_INDEX, SLOT_COLORS } from '../data/fighters.js';
 import { ARENAS, ARENA_INDEX } from '../data/arenas.js';
-import { settings, saveSettings, randomName } from '../core/settings.js';
+import { settings, saveSettings, randomName, myName } from '../core/settings.js';
+import { t, h, has, msg, say, hush, num, pname, onLang, langOptions, bindLangMenus } from '../core/i18n.js';
 import { normalizeCode as lanCode, searchPublic } from '../net/peer.js';
 import { normalizeIUCode, onlineAvailable } from '../net/iuNet.js';
 import { ARENA } from '../core/env.js';
 import { PROTO as PROTO_V } from '../net/protocol.js';
-import { NAMES_LOCKED, isPresetName } from '../core/settings.js';
 // IU Arena rooms use IU's 12-digit room codes; the LAN version uses 4 letters
 const normalizeCode = ARENA ? normalizeIUCode : lanCode;
 const CODE_LEN = ARENA ? 12 : 4;
@@ -15,30 +15,30 @@ const codeBoxes = () => Array.from({ length: CODE_LEN }, (_, i) => `<span class=
 import { portraitSlot, paintPortraits } from '../render/portraits.js';
 import { MUSIC_STYLES, TRACK_GROUPS } from '../audio/music.js';
 import { TouchControls } from '../input/touch.js';
-import { cssHex, isTouchDevice, clamp } from '../core/util.js';
+import { cssHex, usingTouch, onTouchChange, clamp } from '../core/util.js';
 import { SUDDEN_DEATH, edgeDistance } from '../sim/arena.js';
 import { UIFx } from './uifx.js';
 import { snowTitle } from './snowcap.js';
 import { warmUI } from './warmup.js';
-import { clipTitle } from '../game/clip.js';
+import { patch } from './patch.js';
+import { clipTitle, clipName } from '../game/clip.js';
 import { KEY_ACTIONS, defaultKeys, keyLabel, keysLabel, normCode } from '../core/keys.js';
 
 const $ = (root, sel) => root.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// a piece of the page with a text from the dictionary (rewritten in place when the language changes)
+const T = (key, tag = 'span', attrs = '') => `<${tag}${attrs} data-t="${key}" data-iu-i18n>${t(key)}</${tag}>`;
+const AL = (key) => `aria-label="${t(key)}" data-tl="${key}"`;
+const secs = (v) => t('seconds', { n: num(v) });
 const fdef = (id) => FIGHTERS[FIGHTER_INDEX[id] ?? 0];
 const slotCss = (slot) => cssHex(SLOT_COLORS[slot] ?? 0xffffff);
-// host's Public switch. IU Arena: only before anyone else has joined (it opens a new IU room)
+// host's Public switch. IU Arena: a public game can always go private (everyone moves to a new private room), but a
+// private one can only go public while it is empty, because IU decides which public room a host lands in
 const pubChip = (l) => {
-  const locked = ARENA && l.slots.some((p, i) => i > 0 && p.kind === 'human');
-  return `<button class="chip pub-chip${l.public ? ' on' : ''}" data-l="public" aria-pressed="${l.public}" ${locked ? 'disabled' : ''}>🌐<span>${l.public ? 'Public' : 'Private'}</span></button>`;
+  const locked = ARENA && !l.public && l.slots.some((p, i) => i > 0 && p.kind === 'human');
+  return `<button class="chip pub-chip${l.public ? ' on' : ''}${locked ? ' locked' : ''}" data-l="public" aria-pressed="${l.public}" aria-disabled="${locked}" title="${t(l.public ? 'lob.makePrivate' : 'lob.makePublic')}">🌐<span>${t(l.public ? 'lob.public' : 'lob.private')}</span></button>`;
 };
-const PU_INFO = {
-  heavy: ['HEAVY', 'Triple mass for 6s. Immovable.', '#ffa040'],
-  blink: ['BLINK', 'Your next dash teleports you.', '#c070ff'],
-  blackhole: ['BLACK HOLE', 'Drops a vortex that swallows rivals.', '#9b4dff'],
-  overcharge: ['OVERCHARGE', 'Next pulse hits twice as hard.', '#ffe040'],
-  shield: ['SHIELD', 'Blocks one hit completely.', '#40d8ff'],
-};
+const PU_COLORS = { heavy: '#ffa040', blink: '#c070ff', blackhole: '#9b4dff', overcharge: '#ffe040', shield: '#40d8ff' };
 const ICONS = {
   film: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg>',
   up: '<svg viewBox="0 0 24 24"><path d="M12 4l8 9h-5v7H9v-7H4z" fill="currentColor"/></svg>',
@@ -76,14 +76,9 @@ async function inviteOrigin() {
   return location.origin;
 }
 
-// what each graphics setting actually changes (shown under the setting and as a toast)
-const QUALITY_INFO = {
-  auto: 'Auto: picks the best level your device can run smoothly',
-  low: 'Low: half resolution, 30 fps, 3 lights, matte materials, no shadows',
-  medium: 'Medium: 75% resolution, 6 lights, soft shadows, no anti-aliasing',
-  high: 'High: full resolution, all lights, sharp shadows, anti-aliasing',
-  ultra: 'Ultra: High + extra-sharp shadows, more particles and stars',
-};
+const styleName = (st) => t('mus.' + st);
+const musicOptions = () => Object.entries(MUSIC_STYLES).map(([k, v]) => `<option value="${k}">${`${v.icon} ${styleName(k)}`.trim()}</option>`).join('') + `<option value="random">🎲 ${t('set.musicRandom')}</option>`;
+const trackOptions = () => `<option value="auto">${t('set.trackAuto')}</option>` + TRACK_GROUPS.map((g) => `<optgroup label="${`${MUSIC_STYLES[g.style].icon} ${styleName(g.style)}`.trim()}">${g.tracks.map(([id, where, n]) => `<option value="${id}">${styleName(g.style)} · ${t(where, { n })}</option>`).join('')}</optgroup>`).join('');
 
 // "1–4" for the default emote keys, otherwise each emote's key
 function emoteLabel(K) {
@@ -99,6 +94,8 @@ export class UI {
     this.root = document.getElementById('ui');
     this.root.innerHTML = TEMPLATE;
     this.touch = new TouchControls(document.getElementById('touch'), game.input);
+    // either the touch buttons or the ability cards, never both
+    onTouchChange((on) => { document.body.classList.toggle('touchplay', on); this.touch.show(on && this.screen === 'hud'); });
     this.tags = new Map();
     this.screen = null; this.lobby = null; this.lastHud = null;
     this.koFeed = $(this.root, '.ko-feed'); this.toasts = $(this.root, '.toasts');
@@ -107,10 +104,10 @@ export class UI {
     game.input.onAim((on) => {
       document.body.classList.toggle('aiming', on);
       const row = this.root.querySelector('[data-ab="aim"]');
-      if (row) { row.classList.toggle('on', on); row.querySelector('.ab-cd span').textContent = on ? 'ON' : 'OFF'; }
+      if (row) { row.classList.toggle('on', on); row.querySelector('.ab-cd span').textContent = t(on ? 'hud.on' : 'hud.off'); }
       const k = keyLabel(settings.keys.aim[0] || settings.keys.aim[1]);
-      if (settings.aimStyle === 'hold') { if (on && !this.aimHintShown) { this.aimHintShown = true; this.toast(`🎯 Aiming while you hold ${k}`); } }
-      else this.toast(on ? `🎯 Aim mode ON: your fighter faces the mouse (press ${k} to turn off)` : 'Aim mode OFF: your fighter faces the way you move');
+      if (settings.aimStyle === 'hold') { if (on && !this.aimHintShown) { this.aimHintShown = true; this.toast({ k: 'hud.aimHolding', p: { key: k } }); } }
+      else this.toast(on ? { k: 'hud.aimOn', p: { key: k } } : 'hud.aimOff');
       this.sfx('click');
     });
     this.bindGame();
@@ -123,7 +120,7 @@ export class UI {
       onPointer: (x, y) => { const c = game.view?.cam; if (c) c.pointerT = { x, y }; },
     });
     this.show('title');
-    this.refreshName();
+    bindLangMenus(this.root, () => this.sfx('click')); onLang(() => this.relang());
     snowTitle($(this.root, '.logo'));
     addEventListener('keydown', (e) => {
       if (e.code === 'Escape') { if (this.modalOpen) this.closeModals(); else if (this.screen === 'hud') this.openPause(); else if (this.watching) this.stopWatching(); else if (this.screen === 'join' || this.screen === 'lobby' || this.screen === 'replays') this.leaveToTitle(); }
@@ -144,30 +141,54 @@ export class UI {
     return warmUI(this.root, (e) => { for (const k in fill) { const t = e.querySelector(k); if (t) { t.innerHTML = fill[k]; if (k === '.results') t.classList.add('on'); } } if (e.dataset.scr === 'hud') e.insertAdjacentHTML('beforeend', banners + `<div class="cdpop">1.0s</div><div class="toast">A</div>`); });
   }
 
+  // the language changed: static texts are already rewritten, this redraws everything that is put together from parts
+  relang() {
+    const R = this.root, keep = (k, html) => { const s = $(R, `select[data-k="${k}"]`), v = s.value; s.innerHTML = html; s.value = v; };
+    keep('musicTheme', musicOptions()); keep('favTrack', trackOptions());
+    this.setQualityHint(); this.paintControls(); this.paintKeyHints(); this.refreshName(); this.paintSave();
+    if (this.screen === 'lobby') { if (this.lobby && this.lobbyOf === this.game.session) this.renderLobby(this.lobby); else this.renderLobbyWaiting('lob.opening'); }
+    if (this.screen === 'replays') this.paintReplays();
+    if (this.screen === 'search' && this.games) this.paintGames();
+    if (this.screen === 'hud' && this.cfg) {
+      this.paintNames(); this.buildAbilities(this.cfg, this.localSlot);
+      if (this.lastHud) this.hud(this.lastHud);
+      if (this.bannerF && $(R, '.banner').classList.contains('on')) $(R, '.banner').innerHTML = this.bannerF();
+      if (this.resW !== undefined) this.renderResults(this.resW);
+    }
+  }
+  // IU Arena test hook: opens the real pause (in a match) or settings screen and uses its language menu
+  async setLanguage(code) {
+    if (!this.root.querySelector('.modal.on .lang-sel')) { if (this.screen === 'hud') this.openPause(); else this.openSettings(); }
+    const s = this.root.querySelector('.modal.on .lang-sel');
+    s.value = code; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true }));
+    for (let i = 0; i < 2; i++) await new Promise((r) => { const w = setTimeout(r, 200); requestAnimationFrame(() => { clearTimeout(w); r(); }); });
+  }
+
   // ------------------------------------------------------------------ helpers
   show(name) {
-    this.screen = name;
+    this.screen = name; if (name === 'title') this.refreshName();
     for (const el of this.root.querySelectorAll('.scr')) el.classList.toggle('on', el.dataset.scr === name);
-    this.touch.show(name === 'hud' && isTouchDevice());
+    this.touch.show(name === 'hud' && usingTouch());
     document.body.dataset.screen = name;
     if (name !== 'hud') { this.saveBtn?.classList.remove('on'); this.clearTags(); $(this.root, '[data-scr="hud"] .results')?.classList.remove('on'); } // leaving the match: close the results card
   }
-  toast(text, color) {
-    const t = document.createElement('div'); t.className = 'toast'; t.textContent = text;
-    if (color) t.style.setProperty('--c', color);
-    this.toasts.appendChild(t);
-    setTimeout(() => t.classList.add('out'), 2600); setTimeout(() => t.remove(), 3100);
+  // m: message key, { k, p } or a function (see msg in core/i18n.js)
+  toast(m, color) {
+    const el = document.createElement('div'); el.className = 'toast'; say(el, m);
+    if (color) el.style.setProperty('--c', color);
+    this.toasts.appendChild(el);
+    setTimeout(() => el.classList.add('out'), 2600); setTimeout(() => el.remove(), 3100);
   }
-  error(msg) {
-    const m = $(this.root, '.modal-error'); $(m, '.err-msg').textContent = msg;
+  error(m) {
+    say($(this.root, '.err-msg'), m);
     this.openModal('error');
   }
   sfx(name) { this.game.audio?.ui(name); }
   go(action) {
     this.sfx('click');
     this.game.audio?.unlock();
-    if ((action === 'host' || action === 'join' || action === 'search') && ARENA && !onlineAvailable()) { this.toast('Online play opens once Gravity Sumo is published on IU Arena. Try PRACTICE!'); return; }
-    if (action === 'host') { this.game.host(settings.fighter); this.show('lobby'); this.renderLobbyWaiting('Opening room…'); }
+    if ((action === 'host' || action === 'join' || action === 'search') && ARENA && !onlineAvailable()) { this.toast('net.notYet'); return; }
+    if (action === 'host') { this.game.host(settings.fighter); this.show('lobby'); this.renderLobbyWaiting('lob.opening'); }
     else if (action === 'join') { this.show('join'); setTimeout(() => $(this.root, '.code-input').focus(), 60); }
     else if (action === 'search') { this.show('search'); this.runSearch(); }
     else if (action === 'practice') { this.game.practice(settings.fighter); this.show('lobby'); }
@@ -177,7 +198,7 @@ export class UI {
     this.requestImmersive(action);
   }
   requestImmersive() {
-    if (!isTouchDevice()) return;
+    if (!usingTouch()) return;
     const el = document.documentElement;
     // only where the page may go fullscreen (not inside a frame that forbids it, e.g. an embedded player)
     if (!document.fullscreenElement && document.fullscreenEnabled && el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {});
@@ -197,12 +218,11 @@ export class UI {
 
   // ------------------------------------------------------------------ title
   bindTitle() {
-    const t = $(this.root, '[data-scr="title"]');
-    t.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) this.go(b.dataset.act); });
-    const nameBtn = $(t, '.name-chip');
-    nameBtn.addEventListener('click', () => this.editName());
+    const S = $(this.root, '[data-scr="title"]');
+    S.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) this.go(b.dataset.act); });
+    $(S, '.name-chip').addEventListener('click', () => { if (globalThis.__GS_ARENA__) { this.sfx('click'); this.toast('title.nameIu'); } else this.editName(); });
   }
-  refreshName() { for (const el of this.root.querySelectorAll('.my-name')) el.textContent = settings.name; }
+  refreshName() { for (const el of this.root.querySelectorAll('.my-name')) el.textContent = myName() || t('player'); }
   editName() {
     const m = $(this.root, '.modal-name'); const inp = $(m, 'input');
     inp.value = settings.name; this.openModal('name'); setTimeout(() => { inp.focus(); inp.select(); }, 50);
@@ -232,7 +252,7 @@ export class UI {
     const j = $(this.root, '[data-scr="join"]'); const code = normalizeCode($(j, '.code-input').value);
     if (code.length !== CODE_LEN || this.joining) return;
     this.joining = true; this.game.audio?.unlock();
-    $(j, '.join-status').textContent = 'Connecting…'; $(j, '.join-status').className = 'join-status busy';
+    say($(j, '.join-status'), 'join.busy'); $(j, '.join-status').className = 'join-status busy';
     this.game.join(code, settings.fighter);
   }
 
@@ -240,17 +260,17 @@ export class UI {
   bindReplays() {
     const g = this.game, S = $(this.root, '[data-scr="replays"]');
     // SAVE REPLAY floats over the match (its own layer: it must stay tappable above the touch stick)
-    const b = this.saveBtn = document.createElement('button'); b.className = 'btn primary save-rep'; b.innerHTML = `${ICONS.film}<span>SAVE REPLAY</span>`;
+    const b = this.saveBtn = document.createElement('button'); b.className = 'btn primary save-rep'; b.innerHTML = `${ICONS.film}<span>${t('rep.save')}</span>`;
     document.body.appendChild(b);
     const save = () => { this.game.audio?.unlock(); this.sfx('click'); g.saveReplay(); this.paintSave(); };
     b.addEventListener('click', () => { b.blur(); save(); }); this.saveReplay = save;
-    g.on('replaySaved', (ok) => { this.paintSave(); this.sfx(ok ? 'ready' : 'error'); this.toast(ok ? '🎬 Replay saved! Find it under REPLAYS on the title screen' : 'This replay could not be saved'); });
-    g.on('replayPeers', (n) => { $(S, '.rp-live').textContent = n < 0 ? 'Reconnecting…' : n ? `🟢 ${n} other player${n > 1 ? 's' : ''} here now, swapping replays` : 'Nobody else is here right now. New replays show up when someone opens this screen.'; });
+    g.on('replaySaved', (ok) => { this.paintSave(); this.sfx(ok ? 'ready' : 'error'); this.toast(ok ? 'rep.okToast' : 'rep.failToast'); });
+    g.on('replayPeers', (n) => { say($(S, '.rp-live'), n < 0 ? 'rep.reconnect' : n ? { k: 'rep.here', p: { n } } : 'rep.alone'); });
     g.replays.on(() => { if (this.screen === 'replays') this.paintReplays(); });
     S.addEventListener('click', (e) => {
-      const t = e.target.closest('button'); if (!t) return;
-      if (t.classList.contains('btn-back')) { if (this.watching) this.stopWatching(); else this.leaveToTitle(); return; }
-      const [a, id] = [t.dataset.rp, t.dataset.id || this.watching];
+      const q = e.target.closest('button'); if (!q) return;
+      if (q.classList.contains('btn-back')) { if (this.watching) this.stopWatching(); else this.leaveToTitle(); return; }
+      const [a, id] = [q.dataset.rp, q.dataset.id || this.watching];
       if (a === 'play') { this.sfx('click'); this.watch(id); }
       else if (a === 'vote') { this.sfx(g.replays.voted(id) ? 'back' : 'ready'); g.replays.vote(id); }
       else if (a === 'stop') this.stopWatching();
@@ -259,21 +279,21 @@ export class UI {
     g.on('replayTick', (r) => { const i = $(S, '.rp-time i'); i.style.transform = `scaleX(${(r.t / r.len).toFixed(3)})`; $(S, '.rp-badge').classList.toggle('slow', r.speed < 1); });
   }
   paintSave() {
-    const g = this.game, saved = !!g.rec.last?.saved, busy = g.wantSave, txt = saved ? 'SAVED ✓' : busy ? 'SAVING…' : 'SAVE REPLAY';
+    const g = this.game, saved = !!g.rec.last?.saved, busy = g.wantSave, txt = t(saved ? 'rep.saved' : busy ? 'rep.saving' : 'rep.save');
     for (const b of [this.saveBtn, this.root.querySelector('[data-r="save"]')]) if (b) { b.disabled = saved || busy; $(b, 'span').textContent = txt; }
   }
-  openReplays() { this.delAsk = null; this.game.replays.refresh(); this.show('replays'); this.paintReplays(); $(this.root, '.clips').scrollTop = 0; $(this.root, '.rp-live').textContent = ''; this.game.openReplayRoom(); }
-  voteBtn(c) { const R = this.game.replays, on = R.voted(c.id), n = R.count(c.id); return `<button class="rp-vote${on ? ' on' : ''}" data-rp="vote" data-id="${c.id}" aria-pressed="${on}" aria-label="Vote for this replay">${ICONS.up}<b>${n}</b><small>${n === 1 ? 'vote' : 'votes'}</small></button>`; }
+  openReplays() { this.delAsk = null; this.game.replays.refresh(); this.show('replays'); this.paintReplays(); $(this.root, '.clips').scrollTop = 0; hush($(this.root, '.rp-live')); this.game.openReplayRoom(); }
+  voteBtn(c) { const R = this.game.replays, on = R.voted(c.id), n = R.count(c.id); return `<button class="rp-vote${on ? ' on' : ''}" data-rp="vote" data-id="${c.id}" aria-pressed="${on}" aria-label="${t('rep.voteFor')}">${ICONS.up}<b>${n}</b><small>${t('rep.votes', { n })}</small></button>`; }
   paintReplays() {
     const S = $(this.root, '[data-scr="replays"]'), R = this.game.replays, list = R.list(), box = $(S, '.clips');
-    if (this.watching) { const c = R.clips.get(this.watching); if (c) $(S, '.rp-v').innerHTML = this.voteBtn(c); }
+    if (this.watching) { const c = R.clips.get(this.watching); if (c) { $(S, '.rp-v').innerHTML = this.voteBtn(c); $(S, '.rp-title').textContent = clipTitle(c); } }
     box.innerHTML = list.map((c, i) => {
       const w = c.players.find((p) => p[0] === c.w) || c.players[0], f = fdef(w[1]), a = ARENAS[ARENA_INDEX[c.arena] ?? 0], n = R.count(c.id);
       return `<div class="game-row clip${i === 0 && n ? ' top' : ''}" style="--c:${cssHex(f.color)}">
         <div class="rp-rank">${i === 0 && n ? '👑' : i + 1}</div>
-        <button class="gr-por rp-play" data-rp="play" data-id="${c.id}" aria-label="Watch">${portraitSlot(f.id)}<i>▶</i></button>
-        <div class="gr-txt"><b>${esc(clipTitle(c))}</b><small>${esc(a.name)} · ${c.players.length} fighters · saved by ${R.mine(c) ? 'you' : esc(c.name)}</small></div>
-        ${this.voteBtn(c)}<button class="icon-btn rp-del${this.delAsk === c.id ? ' ask' : ''}" data-rp="del" data-id="${c.id}" aria-label="Remove from this device">${this.delAsk === c.id ? '<span>Remove?</span>' : ICONS.trash}</button></div>`;
+        <button class="gr-por rp-play" data-rp="play" data-id="${c.id}" aria-label="${t('rep.watch')}">${portraitSlot(f.id)}<i>▶</i></button>
+        <div class="gr-txt"><b>${esc(clipTitle(c))}</b><small>${h('rep.row', { arena: t('a.' + a.id), n: c.players.length, by: t(R.mine(c) ? 'rep.byYou' : c.name ? 'rep.by' : 'rep.byOther', { name: c.name }) })}</small></div>
+        ${this.voteBtn(c)}<button class="icon-btn rp-del${this.delAsk === c.id ? ' ask' : ''}" data-rp="del" data-id="${c.id}" aria-label="${t('rep.remove')}">${this.delAsk === c.id ? `<span>${t('rep.sure')}</span>` : ICONS.trash}</button></div>`;
     }).join('');
     paintPortraits(box);
     $(S, '.rp-empty').hidden = list.length > 0;
@@ -282,8 +302,7 @@ export class UI {
     if (!this.game.playReplay(id)) return;
     const c = this.game.replays.clips.get(id), S = $(this.root, '[data-scr="replays"]');
     this.watching = id; S.classList.add('watching');
-    $(S, '.rp-title').textContent = clipTitle(c);
-    $(S, '.rp-who').innerHTML = c.players.map(([slot, f, name]) => `<span style="--c:${slotCss(slot)}"><i></i>${esc(name)} <small>${fdef(f).name}</small></span>`).join('');
+    $(S, '.rp-who').innerHTML = c.players.map((p) => `<span style="--c:${slotCss(p[0])}"><i></i>${esc(clipName(p))}${ARENA ? '' : ` <small>${fdef(p[1]).name}</small>`}</span>`).join('');
     this.paintReplays();
   }
   stopWatching() {
@@ -301,34 +320,38 @@ export class UI {
       this.sfx('click'); this.prefillJoin(b.dataset.code); this.doJoin();
     });
   }
-  searchStatus(msg, cls = '') { const st = $(this.root, '.search-status'); st.textContent = msg; st.className = 'join-status search-status ' + cls; }
+  searchStatus(m, cls = '') { const st = $(this.root, '.search-status'); say(st, m); st.className = 'join-status search-status ' + cls; }
   runSearch() {
     const S = $(this.root, '[data-scr="search"]'), list = $(S, '.games'), btn = $(S, '.btn-refresh');
     if (this.searching) return;
-    this.searching = true; btn.disabled = true; list.innerHTML = '';
+    this.searching = true; btn.disabled = true; list.innerHTML = ''; this.games = null;
     if (ARENA) { // IU rooms can't be listed: join the public pool, IU puts us in a lobby with space
-      this.searchStatus('Looking for an open public game…', 'busy');
+      this.searchStatus('pub.lookIu', 'busy');
       this.joining = true; this.game.audio?.unlock(); this.game.joinPublic(settings.fighter);
       return;
     }
-    this.searchStatus('Searching for public games…', 'busy');
+    this.searchStatus('pub.look', 'busy');
     const n = (this.searchN = (this.searchN || 0) + 1);
     searchPublic().then((games) => {
       if (n !== this.searchN || this.screen !== 'search') return;
       games.sort((a, b) => (a.state === 'lobby') - (b.state === 'lobby') || a.players - b.players).reverse();
-      list.innerHTML = games.map((g) => {
+      this.games = games; this.paintGames();
+      this.searchStatus(games.length ? { k: 'pub.found', p: { n: games.length } } : 'pub.none');
+    }).catch((err) => { if (n === this.searchN) this.searchStatus(has(err?.message) ? err.message : 'pub.fail', 'err'); })
+      .finally(() => { if (n === this.searchN) { this.searching = false; btn.disabled = false; } });
+  }
+  paintGames() {
+    const list = $(this.root, '[data-scr="search"] .games');
+      list.innerHTML = this.games.map((g) => {
         const f = FIGHTERS.find((x) => x.id === g.fighter), a = ARENAS.find((x) => x.id === g.arena);
         const full = g.players >= g.max, playing = g.state === 'match', old = g.v !== undefined && g.v !== PROTO_V;
-        const why = old ? 'UPDATE' : playing ? 'PLAYING' : full ? 'FULL' : 'JOIN';
+        const why = old ? 'pub.old' : playing ? 'pub.playing' : full ? 'pub.full' : 'btn.join';
         return `<div class="game-row" style="--c:${f ? cssHex(f.color) : '#fff'}">
           <div class="gr-por">${f ? portraitSlot(f.id) : '<i class="dot"></i>'}</div>
-          <div class="gr-txt"><b>${esc(g.host)}'s game</b><small>${a ? a.name : g.arena === 'random' ? 'Random arena' : 'Arena'} · ${g.players}/${g.max} players · ${playing ? 'match running' : 'in lobby'}</small></div>
-          <button class="btn primary gr-join" data-code="${g.code}" ${why === 'JOIN' ? '' : 'disabled'}><span>${why}</span></button></div>`;
+          <div class="gr-txt"><b>${h('pub.of', { name: g.host })}</b><small>${h('pub.row', { arena: t(a ? 'a.' + a.id : g.arena === 'random' ? 'pub.randomArena' : 'pub.arena'), n: g.players, max: g.max, state: t(playing ? 'pub.running' : 'pub.inLobby') })}</small></div>
+          <button class="btn primary gr-join" data-code="${g.code}" ${why === 'btn.join' ? '' : 'disabled'}><span>${t(why)}</span></button></div>`;
       }).join('');
       paintPortraits(list);
-      this.searchStatus(games.length ? `${games.length} public game${games.length > 1 ? 's' : ''} found` : 'No public games right now. Host one and tap Public, or search again.');
-    }).catch((err) => { if (n === this.searchN) this.searchStatus(err?.message || 'Search failed. Try again.', 'err'); })
-      .finally(() => { if (n === this.searchN) { this.searching = false; btn.disabled = false; } });
   }
 
   // ------------------------------------------------------------------ lobby
@@ -351,8 +374,9 @@ export class UI {
       else if (a === 'random') s.setRandomArena(!s.lobby.randomArena);
       else if (a === 'rounds') { s.setRounds(+b.dataset.n); settings.rounds = +b.dataset.n; saveSettings(); }
       else if (a === 'share') this.share();
-      else if (a === 'public') { if (!s.setPublic(!s.lobby.public)) this.toast(ARENA ? 'Make the game public before anyone joins. Leave and host again to change it.' : 'Could not change that right now.'); else this.toast(s.lobby.public ? (ARENA ? 'Public: anyone who taps SEARCH FOR GAMES can join' : 'Public: your game shows up in Search for games') : 'Private: only people with the code can join'); }
+      else if (a === 'public') { if (!s.setPublic(!s.lobby.public)) this.toast(ARENA ? 'lob.noPublic' : 'lob.cantChange'); else this.toast(s.lobby.public ? (ARENA ? 'lob.nowPublicIu' : 'lob.nowPublic') : 'lob.nowPrivate'); }
       else if (a === 'help') this.openModal('help');
+      else if (a === 'settings') this.openSettings();
     });
     // swipe on the 3D area to change fighter (phones)
     let sx = null;
@@ -378,9 +402,9 @@ export class UI {
     setTimeout(() => this.game.popSelect(), 30);
   }
 
-  renderLobbyWaiting(msg) {
+  renderLobbyWaiting(key) {
     const L = $(this.root, '[data-scr="lobby"]');
-    $(L, '.room').innerHTML = `<div class="room-label">ROOM CODE</div><div class="room-code wait">····</div><div class="room-hint">${esc(msg)}</div>`;
+    patch($(L, '.room'), `<div class="room-label">${t('lob.code')}</div><div class="room-code wait">····</div><div class="room-hint">${t(key)}</div>`);
   }
 
   renderLobby(l) {
@@ -393,36 +417,36 @@ export class UI {
     const host = s.isHost, offline = host && s.offline;
     L.classList.toggle('is-host', host); L.classList.toggle('is-offline', !!offline);
     // room header
-    if (offline) $(L, '.room').innerHTML = `<div class="room-label">PRACTICE</div><div class="room-title">YOU VS BOTS</div><div class="room-hint">Add or remove bots below · pick their difficulty</div>`;
-    else if (!l.code && !l.live) this.renderLobbyWaiting(l.public ? 'Opening a public game…' : 'Opening room…');
-    else if (ARENA && l.public) $(L, '.room').innerHTML = `<div class="room-label">PUBLIC GAME</div><div class="room-title">OPEN TO EVERYONE</div>
-      <div class="room-hint">${host ? 'Players who tap <b>SEARCH FOR GAMES</b> on IU Arena join this lobby' : 'Connected to a public game — pick your fighter and ready up'}</div>
-      ${host ? pubChip(l) : ''}`;
-    else $(L, '.room').innerHTML = `<div class="room-label">ROOM CODE</div><div class="room-code${ARENA ? ' long' : ''}">${[...l.code].map((c, i) => `<span${ARENA && i % 4 === 3 && i < l.code.length - 1 ? ' class="gap"' : ''}>${c}</span>`).join('')}</div>
-      <div class="room-hint">${host ? (ARENA ? 'Friends open Gravity Sumo on IU Arena, tap <b>JOIN</b> and enter this code' : 'Friends on the same Wi-Fi open Gravity Sumo, tap <b>JOIN</b> and enter this code') : 'Connected to room — pick your fighter and ready up'}</div>
-      ${host ? `<div class="room-chips"><button class="chip" data-l="share">${ICONS.share}<span>${ARENA ? 'Copy room code' : 'Copy invite link'}</span></button>${pubChip(l)}</div>` : (l.public ? '<div class="room-hint">🌐 Public game</div>' : '')}`;
+    if (offline) patch($(L, '.room'), `<div class="room-label">${t('lob.practice')}</div><div class="room-title">${t('lob.vsBots')}</div><div class="room-hint">${t('lob.vsHint')}</div>`);
+    else if (!l.code && !l.live) this.renderLobbyWaiting(l.public ? 'lob.openingPub' : 'lob.opening');
+    else if (ARENA && l.public) patch($(L, '.room'), `<div class="room-label">${t('lob.pubLabel')}</div><div class="room-title">${t('lob.pubTitle')}</div>
+      <div class="room-hint">${t(host ? 'lob.pubHost' : 'lob.pubGuest')}</div>
+      ${host ? pubChip(l) : ''}`);
+    else patch($(L, '.room'), `<div class="room-label">${t('lob.code')}</div><div class="room-code${ARENA ? ' long' : ''}">${[...l.code].map((c, i) => `<span${ARENA && i % 4 === 3 && i < l.code.length - 1 ? ' class="gap"' : ''}>${c}</span>`).join('')}</div>
+      <div class="room-hint">${t(host ? (ARENA ? 'lob.howIu' : 'lob.how') : 'lob.guest')}</div>
+      ${host ? `<div class="room-chips"><button class="chip" data-l="share">${ICONS.share}<span>${t(this.copied ? 'lob.copied' : ARENA ? 'lob.copyCode' : 'lob.copyLink')}</span></button>${pubChip(l)}</div>` : (l.public ? `<div class="room-hint">🌐 ${t('lob.pubGame')}</div>` : '')}`);
     // players
     const cards = l.slots.map((p, i) => {
       const c = slotCss(i), me = i === s.localSlot;
       if (p.kind === 'empty') {
-        return `<div class="pcard empty" style="--c:${c}"><div class="pc-num">P${i + 1}</div>
-          ${host ? `<button class="pc-add" data-l="addbot" data-slot="${i}">${ICONS.bot}<span>ADD BOT</span></button>` : '<div class="pc-wait">waiting for player<i>.</i><i>.</i><i>.</i></div>'}</div>`;
+        return `<div class="pcard empty" data-key="empty" style="--c:${c}"><div class="pc-num">P${i + 1}</div>
+          ${host ? `<button class="pc-add" data-l="addbot" data-slot="${i}">${ICONS.bot}<span>${t('lob.addBot')}</span></button>` : `<div class="pc-wait">${t('lob.waiting')}<i>.</i><i>.</i><i>.</i></div>`}</div>`;
       }
       const f = fdef(p.fighter);
-      const badge = p.kind === 'bot' ? `<button class="pc-lvl lvl-${p.bot}" ${host ? `data-l="botlvl" data-slot="${i}"` : 'disabled'}>${p.bot.toUpperCase()}</button>` : (p.dropped ? '<span class="pc-state off">OFFLINE</span>' : (p.ready || p.cid === 'host' ? '<span class="pc-state rdy">READY</span>' : '<span class="pc-state">PICKING…</span>'));
-      return `<div class="pcard ${me ? 'me' : ''} ${p.kind}" style="--c:${c};--f:${cssHex(f.color)}">
+      const badge = p.kind === 'bot' ? `<button class="pc-lvl lvl-${p.bot}" ${host ? `data-l="botlvl" data-slot="${i}"` : 'disabled'}>${t('lvl.' + (['easy', 'hard'].includes(p.bot) ? p.bot : 'normal'))}</button>` : (p.moving ? `<span class="pc-state">${t('lob.moving')}</span>` : p.dropped ? `<span class="pc-state off">${t('lob.offline')}</span>` : (p.ready || p.cid === 'host' ? `<span class="pc-state rdy">${t('lob.ready')}</span>` : `<span class="pc-state">${t('lob.picking')}</span>`));
+      return `<div class="pcard ${me ? 'me' : ''} ${p.kind}" data-key="${p.kind}${esc(p.cid || '')}" style="--c:${c};--f:${cssHex(f.color)}">
         <div class="pc-num">P${i + 1}</div>
-        <div class="pc-por" ${host && p.kind === 'bot' ? `data-l="botf" data-slot="${i}" title="Change bot fighter"` : ''}>${portraitSlot(f.id)}</div>
-        <div class="pc-info"><div class="pc-name">${esc(p.kind === 'bot' ? 'BOT' : p.name)}${me ? '<em>YOU</em>' : ''}${p.cid === 'host' && !offline ? '<em class="h">HOST</em>' : ''}</div><div class="pc-f">${f.name}</div></div>
+        <div class="pc-por" ${host && p.kind === 'bot' ? `data-l="botf" data-slot="${i}" title="${t('lob.changeBot')}"` : ''}>${portraitSlot(f.id)}</div>
+        <div class="pc-info"><div class="pc-name"><bdi>${esc(p.kind === 'bot' ? t('bot') : pname(p.name))}</bdi>${me ? `<em>${t('you')}</em>` : ''}${p.cid === 'host' && !offline ? `<em class="h">${t('lob.host')}</em>` : ''}</div><div class="pc-f">${f.name}</div></div>
         ${badge}
-        ${host && i !== 0 ? `<button class="pc-x" data-l="kick" data-slot="${i}" aria-label="Remove">${ICONS.x}</button>` : ''}
+        ${host && i !== 0 ? `<button class="pc-x" data-l="kick" data-slot="${i}" aria-label="${t('lob.remove')}">${ICONS.x}</button>` : ''}
       </div>`;
     }).join('');
-    $(L, '.players').innerHTML = cards; paintPortraits($(L, '.players'));
+    patch($(L, '.players'), cards); paintPortraits($(L, '.players'));
     // arena + rounds (host edits, clients view)
-    $(L, '.arenas').innerHTML = ARENAS.map((a) => `<button class="arena ${!l.randomArena && l.arena === a.id ? 'sel' : ''}" data-l="arena" data-id="${a.id}" ${host ? '' : 'disabled'} style="--a:${cssHex(a.theme.edge)};--b:${cssHex(a.theme.nebulaB)}"><b>${a.name}</b><small>${a.desc}</small></button>`).join('') +
-      `<button class="arena rnd ${l.randomArena ? 'sel' : ''}" data-l="random" ${host ? '' : 'disabled'}><b>RANDOM</b><small>Surprise me</small></button>`;
-    $(L, '.rounds').innerHTML = [3, 5, 7].map((n) => `<button class="seg ${l.rounds === n ? 'sel' : ''}" data-l="rounds" data-n="${n}" ${host ? '' : 'disabled'}>${n}</button>`).join('');
+    patch($(L, '.arenas'), ARENAS.map((a) => `<button class="arena ${!l.randomArena && l.arena === a.id ? 'sel' : ''}" data-l="arena" data-id="${a.id}" ${host ? '' : 'disabled'} style="--a:${cssHex(a.theme.edge)};--b:${cssHex(a.theme.nebulaB)}"><b>${t('a.' + a.id)}</b><small>${t('a.' + a.id + '.d')}</small></button>`).join('') +
+      `<button class="arena rnd ${l.randomArena ? 'sel' : ''}" data-l="random" ${host ? '' : 'disabled'}><b>${t('lob.random')}</b><small>${t('lob.randomSub')}</small></button>`);
+    patch($(L, '.rounds'), [3, 5, 7].map((n) => `<button class="seg ${l.rounds === n ? 'sel' : ''}" data-l="rounds" data-n="${n}" ${host ? '' : 'disabled'}>${n}</button>`).join(''));
     // fighter info
     const me = l.slots[s.localSlot];
     if (me) this.renderFighterInfo(me.fighter);
@@ -431,25 +455,25 @@ export class UI {
     if (host) {
       const filled = l.slots.filter((x) => x.kind !== 'empty').length;
       const ok = s.canStart();
-      const why = filled < 2 ? (offline ? 'Add at least one bot' : 'Waiting for players — or add a bot') : ok ? '' : 'Waiting for everyone to ready up';
-      cta.innerHTML = `<button class="btn big primary" data-l="start" ${ok ? '' : 'disabled'}><span>START MATCH</span></button><div class="cta-why">${why}</div>`;
+      const why = filled < 2 ? t(offline ? 'lob.needBot' : 'lob.needPlayer') : ok ? '' : t('lob.needReady');
+      patch(cta, `<button class="btn big primary" data-l="start" ${ok ? '' : 'disabled'}><span>${t('lob.start')}</span></button><div class="cta-why">${why}</div>`);
     } else {
       const ready = !!me?.ready; this.myReady = ready;
-      cta.innerHTML = `<button class="btn big ${ready ? 'ready' : 'primary'}" data-l="ready"><span>${ready ? '✓ READY' : 'READY UP'}</span></button><div class="cta-why">${ready ? 'Waiting for the host to start…' : 'Tap when you\'ve picked your fighter'}</div>`;
+      patch(cta, `<button class="btn big ${ready ? 'ready' : 'primary'}" data-l="ready"><span>${t(ready ? 'lob.iReady' : 'lob.readyUp')}</span></button><div class="cta-why">${t(ready ? 'lob.waitStart' : 'lob.tapReady')}</div>`);
     }
   }
 
   renderFighterInfo(id) {
     const f = fdef(id), L = $(this.root, '[data-scr="lobby"]');
     $(L, '.finfo').style.setProperty('--f', cssHex(f.color));
-    $(L, '.finfo').innerHTML = `
-      <div class="fi-top"><button class="arrow" data-l="prev" aria-label="Previous fighter">${ICONS.chevL}</button>
-        <div class="fi-name"><div class="fi-title">${f.title}</div><h2>${f.name}</h2></div>
-        <button class="arrow" data-l="next" aria-label="Next fighter">${ICONS.chevR}</button></div>
+    patch($(L, '.finfo'), `
+      <div class="fi-top"><button class="arrow" data-l="prev" aria-label="${t('lob.prev')}">${ICONS.chevL}</button>
+        <div class="fi-name"><div class="fi-title">${t(`f.${f.id}.t`)}</div><h2>${f.name}</h2></div>
+        <button class="arrow" data-l="next" aria-label="${t('lob.next')}">${ICONS.chevR}</button></div>
       <div class="fi-dots">${FIGHTERS.map((x) => `<i class="${x.id === id ? 'on' : ''}"></i>`).join('')}</div>
-      <p class="fi-blurb">${f.blurb}</p>
-      <div class="fi-passive"><div class="fi-ab"><small>SIGNATURE ABILITY</small><em>${f.abilityCd}s</em></div><b>★ ${f.ability}</b><span>${f.abilityText}</span></div>
-      <div class="fi-same">Same weight, speed &amp; power as everyone — <b>skill + ability</b> wins.</div>`;
+      <p class="fi-blurb">${t(`f.${f.id}.b`)}</p>
+      <div class="fi-passive"><div class="fi-ab"><small>${t('lob.ability')}</small><em>${t('seconds', { n: num(f.abilityCd, f.abilityCd % 1 ? 1 : 0) })}</em></div><b>★ ${t(`f.${f.id}.a`)}</b><span>${t(`f.${f.id}.x`)}</span></div>
+      <div class="fi-same">${t('lob.same')}</div>`);
   }
 
   async share() {
@@ -465,13 +489,12 @@ export class UI {
       try { ok = document.execCommand('copy'); } catch { ok = false; }
       ta.remove();
     }
-    const btn = this.root.querySelector('[data-l="share"] span');
     const local = /\/\/(localhost|127\.|\[::1\])/.test(url);
-    if (ok && local) this.toast('Copied, but this localhost link only works on this computer. Start the game with play-lan.bat to get a Wi-Fi link.');
-    else if (ok) this.toast(ARENA ? 'Room code copied!' : 'Invite link copied!');
+    if (ok && local) this.toast('lob.localOnly');
+    else if (ok) this.toast(ARENA ? 'lob.codeCopied' : 'lob.linkCopied');
     this.sfx(ok ? 'copy' : 'error');
-    if (ok) { if (btn) { btn.textContent = 'Copied ✓'; clearTimeout(this.copyT); this.copyT = setTimeout(() => { btn.textContent = ARENA ? 'Copy room code' : 'Copy invite link'; }, 1800); } }
-    else this.toast(ARENA ? `Tell your friends this code: ${code}` : `Couldn't copy — share this: ${url}`);
+    if (ok) { const paint = (on) => { this.copied = on; if (this.screen === 'lobby' && this.lobby) this.renderLobby(this.lobby); }; paint(true); clearTimeout(this.copyT); this.copyT = setTimeout(() => paint(false), 1800); }
+    else this.toast(ARENA ? { k: 'lob.tellCode', p: { code } } : { k: 'lob.shareUrl', p: { url } });
   }
 
   // ------------------------------------------------------------------ HUD
@@ -495,7 +518,7 @@ export class UI {
       const f = fdef(p.fighter);
       return `<div class="chip-p ${p.slot === localSlot ? 'me' : ''}" data-slot="${p.slot}" style="--c:${slotCss(p.slot)};--f:${cssHex(f.color)}">
         <div class="cp-por">${portraitSlot(f.id)}</div>
-        <div class="cp-body"><div class="cp-name">${esc(p.slot === localSlot ? 'YOU' : p.name)}</div>
+        <div class="cp-body"><div class="cp-name"></div>
         <div class="cp-pips">${Array.from({ length: cfg.roundsToWin }, () => '<i></i>').join('')}</div></div></div>`;
     }).join('');
     paintPortraits($(H, '.chips'));
@@ -505,12 +528,19 @@ export class UI {
     for (const p of cfg.players) {
       const el = document.createElement('div'); el.className = 'tag' + (p.slot === localSlot ? ' me' : '');
       el.style.setProperty('--c', slotCss(p.slot));
-      el.innerHTML = p.slot === localSlot ? '<b>YOU</b><i></i>' : `<b>${esc(p.name)}</b>`;
+      el.innerHTML = p.slot === localSlot ? '<b></b><i></i>' : '<b></b>';
       $(H, '.tags').appendChild(el); this.tags.set(p.slot, el);
     }
+    this.paintNames(); this.resW = undefined;
     this.lastScores = {};
     this.lastSecond = -1;
     this.buildAbilities(cfg, localSlot);
+  }
+  paintNames() {
+    for (const p of this.cfg.players) {
+      const n = this.nameOf(p.slot), c = $(this.root, `[data-scr="hud"] .chip-p[data-slot="${p.slot}"] .cp-name`), g = this.tags.get(p.slot);
+      if (c) c.textContent = this.cardName(p.slot); if (g) $(g, 'b').textContent = n;
+    }
   }
 
   // bottom-right ability card: key, name, what it does, live cooldown
@@ -521,18 +551,21 @@ export class UI {
     const f = fdef(me.fighter);
     A.style.setProperty('--f', cssHex(f.color));
     A.innerHTML = `
-      <div class="ab" data-ab="pulse"><kbd data-k="pulse"></kbd><div class="ab-t"><b>PULSE</b><small>tap push · hold to pull</small></div><div class="ab-cd"><i></i><span></span></div></div>
-      <div class="ab" data-ab="dash"><kbd data-k="dash"></kbd><div class="ab-t"><b>DASH</b><small>speed burst · ram</small></div><div class="ab-cd"><i></i><span></span></div></div>
-      <div class="ab ab-sig" data-ab="abil"><kbd data-k="abil"></kbd><div class="ab-t"><b>★ ${esc(f.ability)}</b><small>${esc(f.abilityText)}</small></div><div class="ab-cd"><i></i><span></span></div></div>
-      <div class="ab ab-aim ${this.game.input.aimMode ? 'on' : ''}" data-ab="aim"><kbd data-k="aim"></kbd><div class="ab-t"><b>AIM</b><small class="aim-how"></small></div><div class="ab-cd"><span>${this.game.input.aimMode ? 'ON' : 'OFF'}</span></div></div>
-      <div class="ab ab-emo"><kbd data-k="emote"></kbd><div class="ab-t"><b>DANCE</b><small>Disco · Floss · Spin · Stomp</small></div></div>
+      <div class="ab" data-ab="pulse"><kbd data-k="pulse"></kbd><div class="ab-t">${T('hud.pulse', 'b')}${T('hud.pulseSub', 'small')}</div><div class="ab-cd"><i></i><span></span></div></div>
+      <div class="ab" data-ab="dash"><kbd data-k="dash"></kbd><div class="ab-t">${T('hud.dash', 'b')}${T('hud.dashSub', 'small')}</div><div class="ab-cd"><i></i><span></span></div></div>
+      <div class="ab ab-sig" data-ab="abil"><kbd data-k="abil"></kbd><div class="ab-t"><b>★ ${t(`f.${f.id}.a`)}</b><small>${t(`f.${f.id}.x`)}</small></div><div class="ab-cd"><i></i><span></span></div></div>
+      <div class="ab ab-aim ${this.game.input.aimMode ? 'on' : ''}" data-ab="aim"><kbd data-k="aim"></kbd><div class="ab-t">${T('hud.aim', 'b')}<small class="aim-how"></small></div><div class="ab-cd"><span>${t(this.game.input.aimMode ? 'hud.on' : 'hud.off')}</span></div></div>
+      <div class="ab ab-emo"><kbd data-k="emote"></kbd><div class="ab-t">${T('hud.dance', 'b')}${T('hud.danceSub', 'small')}</div></div>
       <div class="ab ab-pu" data-ab="pu"><kbd class="pu">⚡</kbd><div class="ab-t"><b></b><small></small></div><div class="ab-cd"><i></i><span></span></div></div>`;
     this.abState = {};
     // first match of the session: point out the signature move once the fight starts
     if (!this.abilHinted) {
       this.abilHinted = true;
-      const key = isTouchDevice() ? 'tap ★' : this.game.input.device === 'pad' ? 'press X / Y' : 'press E';
-      setTimeout(() => { if (document.body.dataset.screen === 'hud') this.toast(`★ ${f.ability} — ${key}`, cssHex(f.color)); }, 4600);
+      setTimeout(() => {
+        if (document.body.dataset.screen !== 'hud') return;
+        const p = { ability: () => t(`f.${f.id}.a`), key: keyLabel(settings.keys.abil[0] || settings.keys.abil[1]) };
+        this.toast({ k: usingTouch() ? 'hud.hintTap' : this.game.input.device === 'pad' ? 'hud.hintPad' : 'hud.hintKey', p }, cssHex(f.color));
+      }, 4600);
     }
   }
 
@@ -545,8 +578,8 @@ export class UI {
     if (!prev || !cd || v.phase !== 'play' || me.state !== 'alive') return;
     for (const k of ['abil', 'dash', 'pulse']) {
       if (now[k] === prev[k] || cd[k] <= 0.05) continue;
-      const name = k === 'abil' ? '★ ' + (me.abilName || 'ABILITY') : k.toUpperCase();
-      this.cdPop(`${name} <em>${cd[k].toFixed(1)}s</em>`, me, cam, w, h);
+      const name = k === 'abil' ? '★ ' + (me.abilName || t('hud.ability')) : t('hud.' + k);
+      this.cdPop(`${name} <em>${secs(cd[k])}</em>`, me, cam, w, h);
       this.sfx('cooldown');
       const row = $(this.root, `[data-scr="hud"] .abil [data-ab="${k}"]`);
       if (row) { row.classList.remove('denied'); void row.offsetWidth; row.classList.add('denied'); }
@@ -554,7 +587,7 @@ export class UI {
     }
   }
 
-  setQualityHint() { const el = this.root.querySelector('.q-hint'); if (el) el.textContent = (QUALITY_INFO[settings.quality] || '').replace(/^[^:]+: /, ''); }
+  setQualityHint() { const el = this.root.querySelector('.q-hint'); if (el) el.textContent = t('set.qi.' + settings.quality); }
 
   // a quick double knock when you get dangerously close to the rim (once per visit)
   edgeWarning(v, me) {
@@ -580,7 +613,7 @@ export class UI {
     const keys = pad ? { pulse: 'A', dash: 'B', abil: 'X / Y', aim: one('aim'), emote: emoteLabel(K) } : { pulse: one('pulse'), dash: one('dash'), abil: one('abil'), aim: one('aim'), emote: emoteLabel(K) };
     const set = (el, prop, val) => { if (el && el[prop] !== val) el[prop] = val; };
     for (const k of ['pulse', 'dash', 'abil', 'aim', 'emote']) set(A.querySelector(`kbd[data-k="${k}"]`), 'textContent', keys[k]);
-    set(A.querySelector('.aim-how'), 'textContent', settings.aimStyle === 'hold' ? 'face the mouse · hold' : 'face the mouse · tap to toggle');
+    set(A.querySelector('.aim-how'), 'textContent', t(settings.aimStyle === 'hold' ? 'hud.aimHold' : 'hud.aimTap'));
     const row = (name, cd, max, extra) => {
       const r = A.querySelector(`[data-ab="${name}"]`);
       const ready = cd <= 0.001;
@@ -588,20 +621,20 @@ export class UI {
       r.style.setProperty('--p', frac.toFixed(3));
       if (name === 'abil') { if (ready && !extra && this.abilWait && me.state === 'alive') this.sfx('recharged'); this.abilWait = !ready; }
       r.classList.toggle('ready', ready && !extra);
-      set(r.querySelector('.ab-cd span'), 'textContent', extra || (ready ? 'READY' : cd.toFixed(1) + 's'));
+      set(r.querySelector('.ab-cd span'), 'textContent', extra || (ready ? t('hud.ready') : secs(cd)));
     };
-    row('pulse', me.pulseCd || 0, me.pulseMax || 1, me.charging ? `${Math.round((me.charge || 0) * 100)}%` : me.over ? '2× NEXT' : '');
-    row('dash', me.dashCd || 0, me.dashMax || 1, me.blink ? 'BLINK' : '');
-    row('abil', me.abilCd || 0, me.abilMax || 8, (me.abilT || 0) > 0 ? 'ACTIVE' : '');
+    row('pulse', me.pulseCd || 0, me.pulseMax || 1, me.charging ? `${Math.round((me.charge || 0) * 100)}%` : me.over ? t('hud.double') : '');
+    row('dash', me.dashCd || 0, me.dashMax || 1, me.blink ? t('pu.blink') : '');
+    row('abil', me.abilCd || 0, me.abilMax || 8, (me.abilT || 0) > 0 ? t('hud.active') : '');
     A.querySelector('[data-ab="abil"]').classList.toggle('active', (me.abilT || 0) > 0);
     // active power-up
-    const pu = me.heavyT > 0 ? ['HEAVY', 'hard to push', me.heavyT, 6] : me.shield ? ['SHIELD', 'blocks the next hit', 0, 0] : me.over ? ['OVERCHARGE', 'next pulse 2× strength', 0, 0] : me.blink ? ['BLINK', 'next dash teleports', 0, 0] : null;
+    const pu = me.heavyT > 0 ? ['heavy', me.heavyT, 6] : me.shield ? ['shield', 0, 0] : me.over ? ['overcharge', 0, 0] : me.blink ? ['blink', 0, 0] : null;
     const pr = A.querySelector('[data-ab="pu"]');
     pr.classList.toggle('on', !!pu);
     if (pu) {
-      set(pr.querySelector('b'), 'textContent', pu[0]); set(pr.querySelector('small'), 'textContent', pu[1]);
-      pr.style.setProperty('--p', pu[3] ? (pu[2] / pu[3]).toFixed(3) : '1');
-      set(pr.querySelector('.ab-cd span'), 'textContent', pu[3] ? pu[2].toFixed(1) + 's' : 'ACTIVE');
+      set(pr.querySelector('b'), 'textContent', t('pu.' + pu[0])); set(pr.querySelector('small'), 'textContent', t(`pu.${pu[0]}.s`));
+      pr.style.setProperty('--p', pu[2] ? (pu[1] / pu[2]).toFixed(3) : '1');
+      set(pr.querySelector('.ab-cd span'), 'textContent', pu[2] ? secs(pu[1]) : t('hud.active'));
     }
     A.classList.toggle('dead', me.state !== 'alive');
   }
@@ -616,12 +649,12 @@ export class UI {
     const tl = this.hq(H, '.timer');
     if (v.phase === 'play' || v.phase === 'roundEnd') {
       const left = Math.max(0, SUDDEN_DEATH - v.roundT);
-      const txt = v.sd ? 'SUDDEN DEATH' : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+      const txt = v.sd ? t('hud.sudden') : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
       if (tl.textContent !== txt) tl.textContent = txt;
       tl.classList.toggle('sd', !!v.sd); tl.classList.toggle('low', !v.sd && left < 10);
       const sec = Math.ceil(left); if (!v.sd && sec <= 5 && sec !== this.lastSecond && v.phase === 'play') { this.lastSecond = sec; if (sec > 0) this.sfx('hurry'); }
     } else if (v.phase === 'intro') { const txt = `${Math.floor(SUDDEN_DEATH / 60)}:${String(SUDDEN_DEATH % 60).padStart(2, '0')}`; if (tl.textContent !== txt) tl.textContent = txt; tl.classList.remove('sd', 'low'); }
-    const rl = this.hq(H, '.round'), rtxt = `ROUND ${v.round}`; if (rl.textContent !== rtxt) rl.textContent = rtxt;
+    const rl = this.hq(H, '.round'), rtxt = t('hud.round', { n: v.round }); if (rl.textContent !== rtxt) rl.textContent = rtxt;
     H.classList.toggle('ended', v.phase === 'matchEnd');
     // chips
     for (const p of v.players) {
@@ -646,56 +679,59 @@ export class UI {
     const me = v.players.find((p) => p.slot === this.localSlot);
     if (me) {
       const f = this.game.view.fighters.get(me.slot);
-      if (f) { me.pulseMax = f.stats.pulseCooldown; me.dashMax = f.stats.dashCooldown; me.abilMax = f.def.abilityCd; me.abilName = f.def.ability; }
+      if (f) { me.pulseMax = f.stats.pulseCooldown; me.dashMax = f.stats.dashCooldown; me.abilMax = f.def.abilityCd; me.abilName = t(`f.${f.def.id}.a`); }
       this.touch.update(me);
-      if (!isTouchDevice()) this.updateAbilities(me);
+      if (!usingTouch()) this.updateAbilities(me);
       this.cooldownPresses(v, me, cam, w, h);
       this.edgeWarning(v, me);
     }
     this.lastHud = v;
     // client stall warning
     const s = this.game.session;
-    const stalled = s && !s.isHost && s.sync?.latest && (performance.now() - (s.lastHeard || 0) > 900);
+    const stalled = s && !s.isHost && s.sync?.latest && (performance.now() - (s.lastHeard || 0) > 1500);
     this.hq(H, '.stall').classList.toggle('on', !!stalled);
   }
 
-  // big centre messages
+  // big centre messages (html: a function, so a language change can redraw it)
   banner(html, cls = '', dur = 1200) {
+    this.bannerF = html;
     const b = $(this.root, '.banner');
     b.className = 'banner'; void b.offsetWidth;
-    b.innerHTML = html; b.className = 'banner on ' + cls;
+    b.innerHTML = html(); b.className = 'banner on ' + cls;
     clearTimeout(this.bannerT); if (dur) this.bannerT = setTimeout(() => b.classList.remove('on'), dur);
   }
 
+  // score bar and results: in IU Arena everyone, you too, goes by their profile name
+  cardName(slot) { return ARENA && slot === this.localSlot ? pname(myName()) : this.nameOf(slot); }
   nameOf(slot) {
-    if (slot === this.localSlot) return 'YOU';
-    return this.cfg?.players.find((p) => p.slot === slot)?.name || `P${slot + 1}`;
+    if (slot === this.localSlot) return t('you');
+    const p = this.cfg?.players.find((x) => x.slot === slot); return p ? pname(p.name) : `P${slot + 1}`;
   }
 
   onGameEvent(type, e) {
     if (this.screen !== 'hud') return;
     switch (type) {
-      case 'count': this.banner(`<div class="count">${e.n}</div>`, 'c', 800); break;
-      case 'go': this.banner('<div class="go">SUMO!</div>', 'g', 900); this.saveBtn.classList.remove('on'); break;
-      case 'suddenDeath': this.banner('<div class="sd-b">SUDDEN DEATH</div><div class="sub">the arena is collapsing!</div>', 'sdb', 1800); break;
-      case 'bridgeBreak': this.toast('The bridge collapsed!', '#ffb347'); break;
+      case 'count': this.banner(() => `<div class="count">${e.n}</div>`, 'c', 800); break;
+      case 'go': this.banner(() => `<div class="go">${t('hud.sumo')}</div>`, 'g', 900); this.saveBtn.classList.remove('on'); break;
+      case 'suddenDeath': this.banner(() => `<div class="sd-b">${t('hud.sudden')}</div><div class="sub">${t('hud.suddenSub')}</div>`, 'sdb', 1800); break;
+      case 'bridgeBreak': this.toast('hud.bridge', '#ffb347'); break;
       case 'ko': {
         const victim = this.nameOf(e.s), by = e.by >= 0 ? this.nameOf(e.by) : null;
         const row = document.createElement('div'); row.className = 'ko-row';
-        row.innerHTML = by ? `<b style="color:${slotCss(e.by)}">${esc(by)}</b><i>✦</i><b style="color:${slotCss(e.s)}">${esc(victim)}</b>` : `<b style="color:${slotCss(e.s)}">${esc(victim)}</b><span>fell into the void</span>`;
+        row.innerHTML = by ? `<b style="color:${slotCss(e.by)}">${esc(by)}</b><i>✦</i><b style="color:${slotCss(e.s)}">${esc(victim)}</b>` : `<b style="color:${slotCss(e.s)}">${esc(victim)}</b>${T('hud.void')}`;
         this.koFeed.prepend(row); setTimeout(() => row.classList.add('out'), 3500); setTimeout(() => row.remove(), 4000);
         while (this.koFeed.children.length > 4) this.koFeed.lastChild.remove();
-        if (e.s === this.localSlot) this.banner('<div class="ko-me">KNOCKED OUT</div>', 'kom', 1400);
-        else if (e.by === this.localSlot) { this.banner('<div class="ko-you">K.O.!</div>', 'koy', 900); this.game.audio?.koHit(this.myKos = (this.myKos || 0) + 1); }
+        if (e.s === this.localSlot) this.banner(() => `<div class="ko-me">${t('hud.out')}</div>`, 'kom', 1400);
+        else if (e.by === this.localSlot) { this.banner(() => `<div class="ko-you">${t('hud.ko')}</div>`, 'koy', 900); this.game.audio?.koHit(this.myKos = (this.myKos || 0) + 1); }
         break;
       }
-      case 'pickup': if (e.s === this.localSlot) { const [n, d, c] = PU_INFO[e.pu]; this.toast(`${n} — ${d}`, c); } break;
-      case 'toast': this.toast(e.text, slotCss(e.s)); break;
+      case 'pickup': if (e.s === this.localSlot) { const k = 'pu.' + e.pu; this.toast(() => `${t(k)} — ${t(k + '.d')}`, PU_COLORS[e.pu]); } break;
+      case 'toast': this.toast(e.k, slotCss(e.s)); break;
       case 'roundEnd': {
         const w = e.w; if (this.game.canSave) { this.paintSave(); this.saveBtn.classList.add('on'); }
         const champ = e.champ;
-        if (w < 0) this.banner('<div class="re">DRAW!</div><div class="sub">nobody survived</div>', 're', 3000);
-        else this.banner(`<div class="re" style="--c:${slotCss(w)}">${w === this.localSlot ? (champ ? 'YOU WIN THE MATCH!' : 'YOU WIN THE ROUND!') : esc(this.nameOf(w)) + (champ ? ' WINS THE MATCH' : ' WINS THE ROUND')}</div>${champ ? '<div class="sub">CHAMPION OF THE ARENA</div>' : ''}`, 're', 3000);
+        if (w < 0) this.banner(() => `<div class="re">${t('hud.draw')}</div><div class="sub">${t('hud.drawSub')}</div>`, 're', 3000);
+        else this.banner(() => `<div class="re" style="--c:${slotCss(w)}">${w === this.localSlot ? t(champ ? 'hud.youMatch' : 'hud.youRound') : h(champ ? 'hud.winsMatch' : 'hud.winsRound', { name: this.nameOf(w) })}</div>${champ ? `<div class="sub">${t('hud.champ')}</div>` : ''}`, 're', 3000);
         break;
       }
       case 'matchEnd': this.saveBtn.classList.remove('on'); this.showResults(e.w); break;
@@ -704,7 +740,14 @@ export class UI {
   }
 
   showResults(winner) {
-    const H = $(this.root, '[data-scr="hud"]'), R = $(H, '.results');
+    this.renderResults(winner);
+    const R = $(this.root, '[data-scr="hud"] .results');
+    setTimeout(() => R.classList.add('on'), 2800); // let the podium rise first
+    this.game.audio?.victory(winner === this.localSlot);
+  }
+  renderResults(winner) {
+    this.resW = winner;
+    const R = $(this.root, '[data-scr="hud"] .results');
     const s = this.game.session, w = s?.world;
     const cfgP = this.cfg.players.find((p) => p.slot === winner);
     const f = fdef(cfgP?.fighter);
@@ -716,18 +759,16 @@ export class UI {
     const me = winner === this.localSlot;
     R.innerHTML = `
       <div class="res-card" style="--c:${slotCss(winner)};--f:${cssHex(f.color)}">
-        <div class="res-label">${me ? 'VICTORY' : 'WINNER'}</div>
+        <div class="res-label">${t(me ? 'res.victory' : 'res.winner')}</div>
         <div class="res-por">${portraitSlot(f.id)}</div>
-        <h1>${esc(me ? 'YOU' : cfgP?.name || '')}</h1>
-        <div class="res-f">${f.name} · ${f.title}</div>
-        <table class="res-table"><tr><th></th><th>ROUNDS</th>${w ? '<th>KOs</th><th>FALLS</th>' : ''}</tr>
-          ${stats.map((x) => `<tr class="${x.p.slot === winner ? 'w' : ''}"><td style="color:${slotCss(x.p.slot)}">${esc(x.p.slot === this.localSlot ? 'YOU' : x.p.name)}</td><td>${x.sc}</td>${w ? `<td>${x.kos ?? 0}</td><td>${x.falls ?? 0}</td>` : ''}</tr>`).join('')}
+        <h1>${esc(this.cardName(winner))}</h1>
+        <div class="res-f">${f.name} · ${t(`f.${f.id}.t`)}</div>
+        <table class="res-table"><tr><th></th><th>${t('res.rounds')}</th>${w ? `<th>${t('res.kos')}</th><th>${t('res.falls')}</th>` : ''}</tr>
+          ${stats.map((x) => `<tr class="${x.p.slot === winner ? 'w' : ''}"><td style="color:${slotCss(x.p.slot)}"><bdi>${esc(this.cardName(x.p.slot))}</bdi></td><td>${x.sc}</td>${w ? `<td>${x.kos ?? 0}</td><td>${x.falls ?? 0}</td>` : ''}</tr>`).join('')}
         </table>
-        <div class="res-btns">${s?.isHost ? '<button class="btn primary" data-r="rematch">REMATCH</button><button class="btn" data-r="lobby">LOBBY</button>' : '<div class="cta-why">Waiting for the host…</div>'}${this.game.rec.last ? `<button class="btn" data-r="save">${ICONS.film}<span>SAVE REPLAY</span></button>` : ''}<button class="btn ghost" data-r="leave">LEAVE</button></div>
+        <div class="res-btns">${s?.isHost ? `<button class="btn primary" data-r="rematch">${t('res.rematch')}</button><button class="btn" data-r="lobby">${t('res.lobby')}</button>` : `<div class="cta-why">${t('res.wait')}</div>`}${this.game.rec.last ? `<button class="btn" data-r="save">${ICONS.film}<span></span></button>` : ''}<button class="btn ghost" data-r="leave">${t('res.leave')}</button></div>
       </div>`;
     paintPortraits(R); this.paintSave();
-    setTimeout(() => R.classList.add('on'), 2800); // let the podium rise first
-    this.game.audio?.victory(me);
   }
 
   // ------------------------------------------------------------------ modals
@@ -739,12 +780,12 @@ export class UI {
       else if (a === 'resume') this.closeModals();
       else if (a === 'quit') { this.closeModals(); this.leaveToTitle(); }
       else if (a === 'psettings') this.openSettings();
-      else if (a === 'keyreset') { this.binding = null; settings.keys = defaultKeys(); saveSettings(); this.paintControls(); this.paintKeyHints(); this.toast('Controls reset to default'); }
+      else if (a === 'keyreset') { this.binding = null; settings.keys = defaultKeys(); saveSettings(); this.paintControls(); this.paintKeyHints(); this.toast('set.resetToast'); }
       else if (a === 'phelp') this.openModal('help');
-      else if (a === 'name-ok') this.saveName();
-      else if (a === 'name-rnd') { $(this.root, '.modal-name input').value = randomName(); }
+      else if (!globalThis.__GS_ARENA__ && a === 'name-ok') this.saveName();
+      else if (!globalThis.__GS_ARENA__ && a === 'name-rnd') { $(this.root, '.modal-name input').value = randomName(); }
     });
-    $(this.root, '.modal-name input').addEventListener('keydown', (e) => { if (e.code === 'Enter') this.saveName(); });
+    if (!globalThis.__GS_ARENA__) $(this.root, '.modal-name input').addEventListener('keydown', (e) => { if (e.code === 'Enter') this.saveName(); });
     const S = $(this.root, '.modal-settings');
     S.addEventListener('click', (e) => {
       const b = e.target.closest('[data-bind]'); if (!b) return;
@@ -764,7 +805,7 @@ export class UI {
     S.addEventListener('input', (e) => {
       const k = e.target.dataset.k; if (!k) return;
       settings[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'range' ? +e.target.value : e.target.value;
-      if (k === 'quality') { const d = QUALITY_INFO[settings.quality]; this.setQualityHint(); if (d) this.toast(`Graphics: ${d}`); }
+      if (k === 'quality') { const q = settings.quality; this.setQualityHint(); this.toast({ k: 'set.qToast', p: { level: () => t('set.q.' + q), info: () => t('set.qi.' + q) } }); }
       if (k === 'rounds') settings.rounds = +settings.rounds;
       if (k === 'aimStyle') this.game.input.setAim(false);
       saveSettings(); this.game.applySettings();
@@ -772,8 +813,8 @@ export class UI {
     });
   }
   saveName() {
+    if (globalThis.__GS_ARENA__) return; // the name comes from the IU profile
     const v = $(this.root, '.modal-name input').value.replace(/[^\w \-!?.]/g, '').trim().slice(0, 12);
-    if (NAMES_LOCKED && !isPresetName(v)) { this.closeModals(); return; }
     if (v) { settings.name = v; saveSettings(); this.refreshName(); this.game.session?.setName?.(v); if (this.game.session?.isHost) this.game.session.setMine({ name: v }); }
     this.closeModals();
   }
@@ -787,7 +828,7 @@ export class UI {
   paintKeyHints() {
     const K = settings.keys;
     const move = [0, 1].map((i) => ['up', 'left', 'down', 'right'].map((a) => K[a][i])).filter((l) => l.some(Boolean))
-      .map((l) => (l.join() === 'KeyW,KeyA,KeyS,KeyD' ? 'WASD' : l.join() === 'ArrowUp,ArrowLeft,ArrowDown,ArrowRight' ? 'arrows' : l.map(keyLabel).join(''))).join(' · ');
+      .map((l) => (l.join() === 'KeyW,KeyA,KeyS,KeyD' ? 'WASD' : l.join() === 'ArrowUp,ArrowLeft,ArrowDown,ArrowRight' ? t('key.arrows') : l.map(keyLabel).join(''))).join(' · ');
     for (const el of this.root.querySelectorAll('[data-kh]')) { const a = el.dataset.kh; el.textContent = a === 'move' ? move || '—' : keysLabel(K[a]); }
   }
   // Settings → Controls: one row per action with two key buttons
@@ -796,13 +837,13 @@ export class UI {
     for (const b of box.querySelectorAll('[data-bind]')) {
       const [act, i] = b.dataset.bind.split(':');
       const wait = this.binding && this.binding.act === act && this.binding.i === +i;
-      b.textContent = wait ? 'press a key…' : keyLabel(settings.keys[act][+i]);
+      b.textContent = wait ? t('set.press') : keyLabel(settings.keys[act][+i]);
       b.classList.toggle('wait', !!wait); b.classList.toggle('empty', !wait && !settings.keys[act][+i]);
     }
   }
   bindKey(code) {
     const { act, i } = this.binding; this.binding = null;
-    const K = {}; for (const [a] of KEY_ACTIONS) K[a] = [...settings.keys[a]];
+    const K = {}; for (const a of KEY_ACTIONS) K[a] = [...settings.keys[a]];
     if (code) { for (const a in K) K[a] = K[a].map((c) => (c === code ? '' : c)); } // a key does only one thing
     K[act][i] = code;
     settings.keys = K; saveSettings(); this.paintControls(); this.paintKeyHints();
@@ -817,7 +858,7 @@ export class UI {
   }
   openPause() {
     const P = $(this.root, '.modal-pause');
-    $(P, '.pause-note').textContent = this.game.session?.offline ? 'Game paused' : 'The match keeps running for everyone else!';
+    say($(P, '.pause-note'), this.game.session?.offline ? 'pause.solo' : 'pause.online');
     this.openModal('pause');
   }
   openSettings() {
@@ -838,17 +879,17 @@ export class UI {
       if (m === 'lobby') { this.joining = false; this.searching = false; $(this.root, '[data-scr="search"] .btn-refresh').disabled = false; this.show('lobby'); if (g.session?.lobby) this.renderLobby(g.session.lobby); }
       if (m === 'menu') this.show('title');
     });
-    g.on('lobby', (l) => { if (this.screen === 'lobby') this.renderLobby(l); });
+    g.on('lobby', (l) => { if (this.screen === 'lobby') this.renderLobby(l); else if (ARENA && this.screen === 'hud' && this.cfg) this.paintNames(); });
     g.on('match', (cfg, slot) => { this.buildHud(cfg, slot); this.show('hud'); this.closeModals(); });
     g.on('hud', (v) => { if (this.screen === 'hud') this.hud(v); });
-    g.on('error', (msg) => {
+    g.on('error', (m) => {
       this.joining = false;
-      if (this.screen === 'search') { this.searching = false; $(this.root, '[data-scr="search"] .btn-refresh').disabled = false; this.searchStatus(msg, 'err'); this.sfx('error'); g.closeSession(); }
-      else if (this.screen === 'join') { const st = $(this.root, '.join-status'); st.textContent = msg; st.className = 'join-status err'; this.sfx('error'); g.closeSession(); }
-      else { this.error(msg); g.leave(); this.show('title'); }
+      if (this.screen === 'search') { this.searching = false; $(this.root, '[data-scr="search"] .btn-refresh').disabled = false; this.searchStatus(m, 'err'); this.sfx('error'); g.closeSession(); }
+      else if (this.screen === 'join') { const st = $(this.root, '.join-status'); say(st, m); st.className = 'join-status err'; this.sfx('error'); g.closeSession(); }
+      else { this.error(m); g.leave(); this.show('title'); }
     });
-    g.on('toast', (t) => this.toast(t));
-    g.on('ping', (rtt) => { const el = $(this.root, '.ping'); el.textContent = `${Math.round(rtt)} ms`; el.className = 'ping ' + (rtt < 40 ? 'good' : rtt < 100 ? 'ok' : 'bad'); });
+    g.on('toast', (m) => this.toast(m));
+    g.on('ping', (rtt) => { const el = $(this.root, '.ping'); el.textContent = t('hud.ping', { n: Math.round(rtt) }); el.className = 'ping ' + (rtt < 40 ? 'good' : rtt < 100 ? 'ok' : 'bad'); });
     g.view.on((type, e) => this.onGameEvent(type, e));
   }
 }
@@ -858,72 +899,74 @@ const TEMPLATE = /* html */`
 <section class="scr scr-title" data-scr="title">
   <div class="title-wrap">
     <h1 class="logo" aria-label="Gravity Sumo"><span class="l1">${[...'GRAVITY'].map((c, i) => `<i style="--i:${i}">${c}</i>`).join('')}</span><span class="l2">${[...'SUMO'].map((c) => `<i>${c}</i>`).join('')}</span></h1>
-    <p class="tagline">Knock your friends off the planet.</p>
-    <button class="name-chip">PLAYING AS <b class="my-name"></b>${ICONS.edit}</button>
+    ${T('title.tag', 'p', ' class="tagline"')}
+    <button class="name-chip" id="name-chip">${T('title.as')} <b class="my-name" dir="auto"></b>${ARENA ? '' : ICONS.edit}</button>
     <nav class="menu">
-      <button class="mbtn primary" data-act="host"><i class="mi">${ICONS.host}</i><span class="mt"><b>HOST GAME</b><small>Create a room · friends join with a code</small></span><i class="mchev">${ICONS.chevR}</i></button>
-      <button class="mbtn" data-act="join"><i class="mi">${ICONS.join}</i><span class="mt"><b>JOIN GAME</b><small>Enter the host's room code</small></span><i class="mchev">${ICONS.chevR}</i></button>
-      <button class="mbtn" data-act="search"><i class="mi">${ICONS.search}</i><span class="mt"><b>SEARCH FOR GAMES</b><small>Find a public game to join</small></span><i class="mchev">${ICONS.chevR}</i></button>
-      <button class="mbtn" data-act="practice" data-iu-start><i class="mi">${ICONS.target}</i><span class="mt"><b>PRACTICE</b><small>You vs bot fighters</small></span><i class="mchev">${ICONS.chevR}</i></button>
+      <button class="mbtn primary" data-act="host"><i class="mi">${ICONS.host}</i><span class="mt">${T('title.host', 'b')}${T('title.hostSub', 'small')}</span><i class="mchev">${ICONS.chevR}</i></button>
+      <button class="mbtn" data-act="join"><i class="mi">${ICONS.join}</i><span class="mt">${T('title.join', 'b')}${T('title.joinSub', 'small')}</span><i class="mchev">${ICONS.chevR}</i></button>
+      <button class="mbtn" data-act="search"><i class="mi">${ICONS.search}</i><span class="mt">${T('title.search', 'b')}${T('title.searchSub', 'small')}</span><i class="mchev">${ICONS.chevR}</i></button>
+      <button class="mbtn" data-act="practice" data-iu-start><i class="mi">${ICONS.target}</i><span class="mt">${T('title.practice', 'b')}${T('title.practiceSub', 'small')}</span><i class="mchev">${ICONS.chevR}</i></button>
     </nav>
-    <div class="menu-row"><button class="chip" data-act="replays">${ICONS.film}<span>Replays</span></button><button class="chip" data-act="help">${ICONS.help}<span>How to play</span></button><button class="chip" data-act="settings">${ICONS.gear}<span>Settings</span></button></div>
+    <div class="menu-row"><button class="chip" data-act="replays">${ICONS.film}${T('title.replays')}</button><button class="chip" data-act="help">${ICONS.help}${T('title.help')}</button><button class="chip" data-act="settings">${ICONS.gear}${T('title.settings')}</button></div>
   </div>
-  <footer class="title-foot">${ICONS.wifi}<span>${ARENA ? '2–4 players · one device each' : '2–4 players · one device each · same Wi-Fi'}</span></footer>
+  <label class="chip lang-chip">🌐<select class="lang-sel" ${AL('lang')}>${langOptions()}</select></label>
+  <footer class="title-foot">${ICONS.wifi}${T(ARENA ? 'title.footIu' : 'title.foot')}</footer>
 </section>
 
 <section class="scr scr-join" data-scr="join">
-  <button class="btn-back icon-btn" aria-label="Back">${ICONS.back}</button>
+  <button class="btn-back icon-btn" ${AL('btn.back')}>${ICONS.back}</button>
   <div class="panel join-panel">
-    <h2>JOIN A ROOM</h2>
-    <p>${ARENA ? 'Ask the host for the room code on their screen.' : 'Ask the host for the 4-letter code on their screen.'}</p>
+    ${T('join.h', 'h2')}
+    ${T(ARENA ? 'join.askIu' : 'join.ask', 'p')}
     <div class="code-boxes${ARENA ? ' long' : ''}">${codeBoxes()}
       ${globalThis.__GS_ARENA__
-        ? '<input class="code-input" type="text" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" aria-label="Room code">'
-        : '<input class="code-input" type="text" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" aria-label="Room code">'}</div>
-    <button class="btn big primary btn-join" disabled><span>JOIN</span></button>
+        ? '<input class="code-input" type="text" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" aria-label="Room code" data-tl="join.code">'
+        : '<input class="code-input" type="text" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" aria-label="Room code" data-tl="join.code">'}</div>
+    <button class="btn big primary btn-join" disabled>${T('btn.join')}</button>
     <div class="join-status"></div>
-    <div class="join-tip">${ARENA ? 'Everyone plays from <b>IU Arena</b> on their own device.' : 'Both devices must be on the <b>same Wi-Fi</b>.'}</div>
+    ${T(ARENA ? 'join.tipIu' : 'join.tip', 'div', ' class="join-tip"')}
   </div>
 </section>
 
 <section class="scr scr-join scr-search" data-scr="search">
-  <button class="btn-back icon-btn" aria-label="Back">${ICONS.back}</button>
+  <button class="btn-back icon-btn" ${AL('btn.back')}>${ICONS.back}</button>
   <div class="panel join-panel search-panel">
-    <h2>PUBLIC GAMES</h2>
-    <p>${ARENA ? 'Jump into a public game that is waiting for players.' : 'Games their hosts made public show up here.'}</p>
+    ${T('pub.h', 'h2')}
+    ${T(ARENA ? 'pub.subIu' : 'pub.sub', 'p')}
     <div class="games"></div>
     <div class="join-status search-status"></div>
-    <button class="btn big primary btn-refresh"><span>${ARENA ? 'FIND A GAME' : 'SEARCH AGAIN'}</span></button>
-    <div class="join-tip">Hosts make a game public with the <b>🌐 Private / Public</b> switch in their lobby.</div>
+    <button class="btn big primary btn-refresh">${T(ARENA ? 'pub.find' : 'pub.again')}</button>
+    ${T('pub.tip', 'div', ' class="join-tip"')}
   </div>
 </section>
 
 <section class="scr scr-join scr-replays" data-scr="replays">
-  <button class="btn-back icon-btn" aria-label="Back">${ICONS.back}</button>
+  <button class="btn-back icon-btn" ${AL('btn.back')}>${ICONS.back}</button>
   <div class="panel join-panel replays-panel">
-    <h2>REPLAYS</h2>
-    <p>Vote for the best ones. Most votes is always on top.</p>
+    ${T('rep.h', 'h2')}
+    ${T('rep.sub', 'p')}
     <div class="games clips"></div>
-    <p class="rp-empty">No replays yet. After any round, press <b>SAVE REPLAY</b>.</p>
+    ${T('rep.empty', 'p', ' class="rp-empty"')}
     <div class="join-status rp-live"></div>
-    <div class="join-tip">${ARENA ? 'Replays and votes are shared with everyone who has this screen open, and with people you play with.' : 'Replays and votes are swapped with everyone you share a room with.'}</div>
+    ${T(ARENA ? 'rep.tipIu' : 'rep.tip', 'div', ' class="join-tip"')}
   </div>
-  <div class="rp-badge"><i></i><b>REPLAY</b><em>SLOW MOTION</em></div>
-  <div class="rp-bar"><div class="rp-info"><div class="rp-title"></div><div class="rp-who"></div><div class="rp-time"><i></i></div></div><div class="rp-v"></div><button class="btn" data-rp="stop"><span>BACK</span></button></div>
+  <div class="rp-badge"><i></i>${T('rep.badge', 'b')}${T('rep.slow', 'em')}</div>
+  <div class="rp-bar"><div class="rp-info"><div class="rp-title"></div><div class="rp-who"></div><div class="rp-time"><i></i></div></div><div class="rp-v"></div><button class="btn" data-rp="stop">${T('btn.backBig')}</button></div>
 </section>
 
 <section class="scr scr-lobby" data-scr="lobby">
-  <button class="icon-btn lobby-leave" data-l="leave" aria-label="Leave">${ICONS.back}</button>
-  <button class="icon-btn lobby-help" data-l="help" aria-label="How to play">${ICONS.help}</button>
+  <button class="icon-btn lobby-leave" data-l="leave" ${AL('btn.leave')}>${ICONS.back}</button>
+  <button class="icon-btn lobby-help" data-l="help" ${AL('title.help')}>${ICONS.help}</button>
+  <button class="icon-btn lobby-help lobby-set" data-l="settings" ${AL('title.settings')}>${ICONS.gear}</button>
   <div class="sel-swipe"></div>
   <div class="finfo panel"></div>
   <aside class="lpanel panel">
     <div class="room"></div>
-    <div class="sec-label">PLAYERS</div>
+    ${T('lob.players', 'div', ' class="sec-label"')}
     <div class="players"></div>
-    <div class="sec-label">ARENA <span class="host-only-note">host picks</span></div>
+    <div class="sec-label">${T('lob.arena')} ${T('lob.hostPicks', 'span', ' class="host-only-note"')}</div>
     <div class="arenas"></div>
-    <div class="row-rounds"><span class="sec-label">FIRST TO</span><div class="rounds"></div><span class="sec-label">ROUNDS</span></div>
+    <div class="row-rounds">${T('lob.firstTo', 'span', ' class="sec-label"')}<div class="rounds"></div>${T('lob.rounds', 'span', ' class="sec-label"')}</div>
     <div class="cta"></div>
   </aside>
 </section>
@@ -931,7 +974,7 @@ const TEMPLATE = /* html */`
 <section class="scr scr-hud" data-scr="hud">
   <div class="tags"></div>
   <div class="hud-top">
-    <button class="icon-btn btn-pause" aria-label="Pause">${ICONS.pause}</button>
+    <button class="icon-btn btn-pause" ${AL('hud.pause')}>${ICONS.pause}</button>
     <div class="chips"></div>
     <div class="clock"><div class="round"></div><div class="timer"></div></div>
   </div>
@@ -939,73 +982,72 @@ const TEMPLATE = /* html */`
   <div class="abil"></div>
   <div class="ko-feed"></div>
   <div class="banner"></div>
-  <div class="stall"><div>Waiting for host…</div></div>
+  <div class="stall">${T('hud.stall', 'div')}</div>
   <div class="results"></div>
 </section>
 
 <div class="toasts"></div>
 
 <div class="modal modal-pause"><div class="panel mpanel">
-  <h2>PAUSED</h2><p class="pause-note"></p>
-  <button class="btn big primary" data-m="resume">RESUME</button>
-  <div class="mrow"><button class="btn" data-m="psettings">SETTINGS</button><button class="btn" data-m="phelp">HOW TO PLAY</button></div>
-  <button class="btn ghost" data-m="quit">LEAVE MATCH</button>
+  ${T('pause.h', 'h2')}<p class="pause-note"></p>
+  ${T('pause.resume', 'button', ' class="btn big primary" data-m="resume"')}
+  <div class="mrow">${T('pause.settings', 'button', ' class="btn" data-m="psettings"')}${T('pause.help', 'button', ' class="btn" data-m="phelp"')}</div>
+  <label class="set">${T('lang')}<select class="lang-sel" ${AL('lang')}>${langOptions()}</select></label>
+  ${T('pause.quit', 'button', ' class="btn ghost" data-m="quit"')}
 </div></div>
 
-<div class="modal modal-name"><div class="panel mpanel">
-  <h2>YOUR NAME</h2>
-  <div class="name-row">${globalThis.__GS_ARENA__
-    ? '<input type="text" maxlength="12" spellcheck="false" autocomplete="off" aria-label="Name" readonly>'
-    : '<input type="text" maxlength="12" spellcheck="false" autocomplete="off" aria-label="Name">'}<button class="icon-btn" data-m="name-rnd" aria-label="Random name">🎲</button></div>
-  ${NAMES_LOCKED ? '<p class="name-note">Tap 🎲 to pick a space name.</p>' : ''}
-  <button class="btn big primary" data-m="name-ok">SAVE</button>
-</div></div>
+${globalThis.__GS_ARENA__ ? '' : `<div class="modal modal-name"><div class="panel mpanel">
+  ${T('name.h', 'h2')}
+  <div class="name-row"><input type="text" maxlength="12" spellcheck="false" autocomplete="off" ${AL('name.label')}><button class="icon-btn" data-m="name-rnd" ${AL('name.random')}>🎲</button></div>
+  ${T('btn.save', 'button', ' class="btn big primary" data-m="name-ok"')}
+</div></div>`}
 
 <div class="modal modal-error"><div class="panel mpanel">
-  <h2>HMM…</h2><p class="err-msg"></p>
-  <button class="btn big primary" data-m="close">OK</button>
+  ${T('err.h', 'h2')}<p class="err-msg"></p>
+  ${T('btn.ok', 'button', ' class="btn big primary" data-m="close"')}
 </div></div>
 
 <div class="modal modal-settings"><div class="panel mpanel wide">
-  <button class="icon-btn mclose" data-m="close" aria-label="Close">${ICONS.x}</button>
-  <h2>SETTINGS</h2>
+  <button class="icon-btn mclose" data-m="close" ${AL('btn.close')}>${ICONS.x}</button>
+  ${T('set.h', 'h2')}
   <div class="mscroll">
-  <h3 class="set-h"><i>◆</i>DISPLAY</h3>
-  <label class="set"><span>Graphics<small class="set-sub q-hint"></small></span><select data-k="quality"><option value="auto">Auto (recommended)</option><option value="low">Low — battery saver</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
-  <label class="set"><span>Battery saver<small class="set-sub">Simpler graphics, 30 fps menus, 60 fps matches</small></span><select data-k="saver"><option value="auto">Auto (when unplugged)</option><option value="on">On</option><option value="off">Off</option></select></label>
-  <label class="set"><span>Screen shake</span><input type="checkbox" data-k="shake"><i class="tog"></i></label>
-  <label class="set"><span>Christmas look<small class="set-sub">Snow, trees and fairy lights</small></span><input type="checkbox" data-k="festive"><i class="tog"></i></label>
-  <h3 class="set-h"><i>♪</i>AUDIO</h3>
-  <label class="set"><span>Master volume</span><input type="range" min="0" max="1" step="0.05" data-k="master"></label>
-  <label class="set"><span>Music</span><select data-k="musicTheme">${Object.entries(MUSIC_STYLES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}<option value="random">🎲 Random (new every time)</option></select></label>
-  <label class="set"><span>Soundtrack<small class="set-sub">Pick one track to play everywhere, or Auto</small></span><select data-k="favTrack"><option value="auto">Auto (by screen, arena &amp; style)</option>${TRACK_GROUPS.map((g) => `<optgroup label="${g.label}">${g.tracks.map(([id, where]) => `<option value="${id}">${g.label.replace(/^\S+\s/, '')} · ${where}</option>`).join('')}</optgroup>`).join('')}</select></label>
-  <label class="set"><span>Casual music<small class="set-sub">Untick for hype mode: funk grooves &amp; beat drops in matches</small></span><input type="checkbox" data-k="casualMusic"><i class="tog"></i></label>
-  <label class="set"><span>Music volume</span><input type="range" min="0" max="1" step="0.05" data-k="music"></label>
-  <label class="set"><span>Sound effects</span><input type="range" min="0" max="1" step="0.05" data-k="sfx"></label>
-  <h3 class="set-h"><i>★</i>GAMEPLAY</h3>
-  <label class="set"><span>New bot difficulty</span><select data-k="botLevel"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label>
-  <h3 class="set-h"><i>⌨</i>CONTROLS <small>keyboard · click a key, then press the new one (Esc cancels, Backspace clears)</small></h3>
-  <label class="set"><span>Aim style<small class="set-sub">How the aim key works</small></span><select data-k="aimStyle"><option value="toggle">Tap to toggle</option><option value="hold">Hold to aim</option></select></label>
-  <div class="controls">${KEY_ACTIONS.map(([a, n]) => `<div class="krow"><span>${n}</span><button class="kb" data-bind="${a}:0"></button><button class="kb" data-bind="${a}:1"></button></div>`).join('')}</div>
-  <button class="btn btn-keyreset" data-m="keyreset">Reset controls</button>
-  <p class="fine">Gravity Sumo · made for IU Arena · Three.js + PeerJS</p>
+  <h3 class="set-h"><i>◆</i>${T('set.display')}</h3>
+  <label class="set">${T('lang')}<select class="lang-sel" ${AL('lang')}>${langOptions()}</select></label>
+  <label class="set"><span>${T('set.graphics')}<small class="set-sub q-hint"></small></span><select data-k="quality"><option value="auto" data-t="set.q.auto">${t('set.q.auto')}</option><option value="low" data-t="set.q.low">${t('set.q.low')}</option><option value="medium" data-t="set.q.medium">${t('set.q.medium')}</option><option value="high" data-t="set.q.high">${t('set.q.high')}</option><option value="ultra" data-t="set.q.ultra">${t('set.q.ultra')}</option></select></label>
+  <label class="set"><span>${T('set.saver')}${T('set.saverSub', 'small', ' class="set-sub"')}</span><select data-k="saver"><option value="auto" data-t="set.saverAuto">${t('set.saverAuto')}</option><option value="on" data-t="set.on">${t('set.on')}</option><option value="off" data-t="set.off">${t('set.off')}</option></select></label>
+  <label class="set">${T('set.shake')}<input type="checkbox" data-k="shake"><i class="tog"></i></label>
+  <label class="set"><span>${T('set.festive')}${T('set.festiveSub', 'small', ' class="set-sub"')}</span><input type="checkbox" data-k="festive"><i class="tog"></i></label>
+  <h3 class="set-h"><i>♪</i>${T('set.audio')}</h3>
+  <label class="set">${T('set.master')}<input type="range" min="0" max="1" step="0.05" data-k="master"></label>
+  <label class="set">${T('set.music')}<select data-k="musicTheme">${musicOptions()}</select></label>
+  <label class="set"><span>${T('set.track')}${T('set.trackSub', 'small', ' class="set-sub"')}</span><select data-k="favTrack">${trackOptions()}</select></label>
+  <label class="set"><span>${T('set.casual')}${T('set.casualSub', 'small', ' class="set-sub"')}</span><input type="checkbox" data-k="casualMusic"><i class="tog"></i></label>
+  <label class="set">${T('set.musicVol')}<input type="range" min="0" max="1" step="0.05" data-k="music"></label>
+  <label class="set">${T('set.sfx')}<input type="range" min="0" max="1" step="0.05" data-k="sfx"></label>
+  <h3 class="set-h"><i>★</i>${T('set.play')}</h3>
+  <label class="set">${T('set.bots')}<select data-k="botLevel"><option value="easy" data-t="set.easy">${t('set.easy')}</option><option value="normal" data-t="set.normal">${t('set.normal')}</option><option value="hard" data-t="set.hard">${t('set.hard')}</option></select></label>
+  <h3 class="set-h"><i>⌨</i>${T('set.controls')} ${T('set.controlsSub', 'small')}</h3>
+  <label class="set"><span>${T('set.aim')}${T('set.aimSub', 'small', ' class="set-sub"')}</span><select data-k="aimStyle"><option value="toggle" data-t="set.aimTap">${t('set.aimTap')}</option><option value="hold" data-t="set.aimHold">${t('set.aimHold')}</option></select></label>
+  <div class="controls">${KEY_ACTIONS.map((a) => `<div class="krow">${T('act.' + a)}<button class="kb" data-bind="${a}:0"></button><button class="kb" data-bind="${a}:1"></button></div>`).join('')}</div>
+  ${T('set.reset', 'button', ' class="btn btn-keyreset" data-m="keyreset"')}
+  ${T('set.made', 'p', ' class="fine"')}
   </div>
 </div></div>
 
 <div class="modal modal-help"><div class="panel mpanel wide help">
-  <button class="icon-btn mclose" data-m="close" aria-label="Close">${ICONS.x}</button>
-  <h2>HOW TO PLAY</h2>
+  <button class="icon-btn mclose" data-m="close" ${AL('btn.close')}>${ICONS.x}</button>
+  ${T('help.h', 'h2')}
   <div class="mscroll">
-  <p class="goal">Be the last one standing on the planet. Win rounds to win the match. The arena <b>shrinks</b> — and at 0:00 it's <b>sudden death</b>.</p>
+  ${T('help.goal', 'p', ' class="goal"')}
   <div class="steps">
-    <div class="step"><div class="ico i-move"></div><b>MOVE</b><span>Left stick · <em class="kh" data-kh="move"></em></span></div>
-    <div class="step"><div class="ico i-pulse"></div><b>PULSE</b><span><em>Tap</em> to blast rivals away.<br><em>Hold</em> to pull them in, release for a mega-blast.</span><small><em class="kh" data-kh="pulse"></em> · gamepad A · PULSE button</small></div>
-    <div class="step"><div class="ico i-dash"></div><b>DASH</b><span>Burst forward to ram or dodge.</span><small><em class="kh" data-kh="dash"></em> · gamepad B · DASH button</small></div>
-    <div class="step"><div class="ico i-abil"></div><b>ABILITY</b><span>Every fighter has one unique <em>signature move</em>.</span><small><em class="kh" data-kh="abil"></em> · gamepad X or Y · ★ button</small></div>
+    <div class="step"><div class="ico i-move"></div>${T('help.move', 'b')}<span>${T('help.moveD')} · <em class="kh" data-kh="move"></em></span></div>
+    <div class="step"><div class="ico i-pulse"></div>${T('hud.pulse', 'b')}${T('help.pulseD')}<small><em class="kh" data-kh="pulse"></em> · ${T('help.pulseK')}</small></div>
+    <div class="step"><div class="ico i-dash"></div>${T('hud.dash', 'b')}${T('help.dashD')}<small><em class="kh" data-kh="dash"></em> · ${T('help.dashK')}</small></div>
+    <div class="step"><div class="ico i-abil"></div>${T('hud.ability', 'b')}${T('help.abilD')}<small><em class="kh" data-kh="abil"></em> · ${T('help.abilK')}</small></div>
   </div>
-  <div class="pus">${Object.entries(PU_INFO).map(([k, [n, d, c]]) => `<div class="pu" style="--c:${c}"><i></i><b>${n}</b><span>${d}</span></div>`).join('')}</div>
-  <p class="fine">🎬 The game is always recording: press <b>SAVE REPLAY</b> after a round, then watch and vote under <b>REPLAYS</b> on the title screen.</p>
-  <p class="fine">All fighters share the same stats — only their signature ability differs. Check them in the lobby. Bump into rivals while dashing for a big hit!</p>
+  <div class="pus">${Object.entries(PU_COLORS).map(([k, c]) => `<div class="pu" style="--c:${c}"><i></i>${T('pu.' + k, 'b')}${T('pu.' + k + '.d')}</div>`).join('')}</div>
+  ${T('help.replay', 'p', ' class="fine"')}
+  ${T('help.same', 'p', ' class="fine"')}
   </div>
 </div></div>
 `;
